@@ -185,6 +185,21 @@ def lifecycle():
         assert len(calls(layer)) == 4, "nothing left to run"
 
 
+def profile_leaves_the_layer_service_out():
+    with sandbox_home() as (home, cfg):
+        layer = write_cfg(cfg)
+        common = ["--config", str(cfg), *ARGS]
+        assert run(["apply", *common])[0] == 0
+        assert calls(layer) == ["install v1"]
+
+        (cfg / "profile.json").write_text(json.dumps({"harnesses": ["claude"], "layers": []}))
+        assert declared(cfg) == {}, "a layer the profile leaves out declares no service"
+        assert run(["apply", *common])[0] == 0
+        assert calls(layer) == ["install v1", "uninstall v1"], calls(layer)
+        assert recorded(home) == {}
+        assert run(["verify", *common])[0] == 0
+
+
 def failing_uninstall_keeps_the_record():
     with sandbox_home() as (home, cfg):
         layer = write_cfg(cfg)
@@ -251,6 +266,7 @@ def sandbox_root_and_project_never_execute():
 def main():
     unit_declaration()
     lifecycle()
+    profile_leaves_the_layer_service_out()
     failing_uninstall_keeps_the_record()
     failing_install_is_not_recorded()
     uninstall_verb_releases_everything()

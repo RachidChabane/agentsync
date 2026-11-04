@@ -27,6 +27,16 @@ class ConfigError(ValueError):
     """A config that cannot be rendered as written; the message names where and why."""
 
 
+def load_json_source(path: Path) -> dict:
+    """A JSON config source; a missing file reads as empty."""
+    if not path.exists():
+        return {}
+    try:
+        return json.loads(path.read_text())
+    except json.JSONDecodeError as e:
+        raise ConfigError(f"{path} is not valid JSON ({e})") from e
+
+
 @dataclass
 class Ctx:
     repo: Path          # this checkout (source of enforcement scripts)

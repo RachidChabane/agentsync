@@ -23,6 +23,7 @@ from core import __version__
 from core import gen_docs
 from core import instructions as instructionsmod
 from core import layers as layersmod
+from core import profile as profilemod
 from core import services as servicesmod
 from core import skills as skillmod
 from core.adapters import ADAPTERS
@@ -51,13 +52,14 @@ def resolve_config(arg: str | None, repo: Path) -> Path:
 
 def load_config(config_dir: Path):
     """(profile, skills, servers, overrides): the base sources with every layer that
-    instructions.md includes merged in. profile.json is machine-local, never layered."""
+    instructions.md includes and the machine profile takes merged in. profile.json is
+    machine-local, never layered."""
     def jload(name):
         return layersmod.load_json_source(config_dir / name)
     servers, skills, overrides = layersmod.apply_layers(
         config_dir, jload(layersmod.MCP_FILE).get(layersmod.SERVERS_KEY, {}),
         jload(layersmod.SKILLS_FILE).get(layersmod.SKILLS_KEY, {}), jload(layersmod.OVERRIDES_FILE))
-    return jload("profile.json"), skills, servers, overrides
+    return profilemod.load(config_dir), skills, servers, overrides
 
 
 def _installed(name: str, root: Path) -> bool:

@@ -8,9 +8,9 @@ A layer is a directory shaped like the config dir:
       skills.json       {"skills": {...}}   merged into the base skills
       overrides.json    {harness: {...}}    merged into the base overrides
 
-Every file is optional. Deleting the directive line removes the layer's text and
-config from every harness on the next apply (the reconciler releases what it no longer
-declares). Merge rules keep the result independent of which file a value came from:
+Every file is optional. Deleting the directive line, or leaving the layer out of a
+machine's profile allowlist (core/profile.py), removes the layer's text and config from
+every harness on the next apply (the reconciler releases what it no longer declares). Merge rules keep the result independent of which file a value came from:
 
 - servers and skills are named entries: a name defined twice is an error;
 - overrides merge recursively: objects merge key by key, lists concatenate (an item
@@ -20,11 +20,10 @@ Every conflict names the layer file and the key path. Stdlib only.
 """
 from __future__ import annotations
 
-import json
 from pathlib import Path
 
 from .instructions import layers
-from .util import ConfigError
+from .util import ConfigError, load_json_source
 
 MCP_FILE, SKILLS_FILE, OVERRIDES_FILE = "mcp.json", "skills.json", "overrides.json"
 SERVERS_KEY, SKILLS_KEY = "servers", "skills"
@@ -32,15 +31,6 @@ SERVERS_KEY, SKILLS_KEY = "servers", "skills"
 
 class LayerConflict(ConfigError):
     """A layer value that collides with the base config or an earlier layer."""
-
-
-def load_json_source(path: Path) -> dict:
-    if not path.exists():
-        return {}
-    try:
-        return json.loads(path.read_text())
-    except json.JSONDecodeError as e:
-        raise ConfigError(f"{path} is not valid JSON ({e})") from e
 
 
 def merge_named(base: dict, extra: dict, kind: str, source: Path) -> dict:

@@ -20,6 +20,8 @@ Rules, all enforced here so every adapter renders the same text:
   `instructions.md` (optional) is spliced at the line; its JSON sources merge into the
   config (core/layers.py). Because that JSON applies to every harness, a layer can only
   be included from the shared `instructions.md`, never from a variant.
+- A layer the machine profile leaves out (core/profile.py) splices nothing and is not
+  returned by `layers()`; its directive is still checked like any other.
 
 Pure text-and-path logic: no harness knowledge, no writes. Stdlib only.
 """
@@ -29,6 +31,7 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
+from . import profile
 from .util import ConfigError
 
 DIRECTIVE_KEYWORD = "@include"
@@ -84,16 +87,16 @@ def expand(source: Path, config_dir: Path) -> str:
 
 
 def layers(config_dir: Path) -> list[Path]:
-    """The layer directories the shared instructions.md includes, in directive order."""
+    """The layer directories the shared instructions.md includes and the machine
+    profile takes, in directive order."""
     source = config_dir / INSTRUCTIONS_FILE
-    if not source.is_file():
-        return []
     found = []
-    for d in directives(source.read_text()):
-        target = _resolve(source, d.target)
-        if target.is_dir() and target not in found:
-            found.append(target)
-    return found
+    if source.is_file():
+        for d in directives(source.read_text()):
+            target = _resolve(source, d.target)
+            if target.is_dir() and target not in found:
+                found.append(target)
+    return profile.select_layers(config_dir, found)
 
 
 def check(config_dir: Path) -> None:
@@ -131,7 +134,7 @@ def _layer_text(source: Path, layer: Path, where: str, config_dir: Path) -> str:
         raise IncludeError(f"{where}: cyclic {DIRECTIVE_KEYWORD}: the config directory "
                            f"cannot be its own layer")
     text_file = layer / INSTRUCTIONS_FILE
-    if not text_file.is_file():
+    if not text_file.is_file() or not profile.takes_layer(config_dir, layer):
         return ""
     body = text_file.read_text()
     _refuse_nested(source, text_file.resolve(), body)

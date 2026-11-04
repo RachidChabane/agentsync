@@ -73,7 +73,10 @@ text. `core/layers.py` merges a layer into the base config before any adapter ru
 (named entries unique, overrides merged recursively, conflicts fatal), so adapters
 never know a layer existed; removing the line is just a config change the reconciler
 releases like any other. Layers attach to the shared `instructions.md` only, because
-their JSON applies to every harness.
+their JSON applies to every harness. Which machines take a layer is the machine's call,
+not the shared config's: an optional `layers` allowlist in the untracked `profile.json`
+(`core/profile.py`) filters the included layers before text, JSON and services are
+read, so a work layer can stay in the shared config and stay off a personal machine.
 
 A layer or the config can also declare **services** — background jobs, each defined by
 an `install` and an `uninstall` command (`core/services.py`). The engine does not render

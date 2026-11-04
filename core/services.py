@@ -31,8 +31,8 @@ from pathlib import Path
 from typing import Callable
 
 from .instructions import layers
-from .layers import load_json_source, merge_named
-from .util import ConfigError, Ctx, Report
+from .layers import merge_named
+from .util import ConfigError, Ctx, Report, load_json_source
 
 SERVICES_FILE, SERVICES_KEY = "services.json", "services"
 INSTALL_KEY, UNINSTALL_KEY = "install", "uninstall"

@@ -20,6 +20,11 @@ All notable changes to this project are documented here. Format follows
   recursively (lists concatenate, scalars must agree); a conflict names the layer file
   and key path and aborts before any write. Deleting the one line and re-applying
   removes the layer's text, settings, hooks, MCP servers and skill links everywhere.
+- **Per-machine layers** (`core/profile.py`): an optional `layers` allowlist in the
+  machine's `profile.json` picks which included layers apply there (`[]` for none;
+  without the key, all). A layer left out contributes no text, MCP server, skill,
+  override or service on that machine, and the next `apply` releases what it had
+  installed; a listed name that `instructions.md` does not include is refused.
 - **Services** (`core/services.py`): a `services.json` in the config dir or a layer
   declares a background job as an `install` and an `uninstall` command. `apply` installs
   it once and again only when the commands change, runs the recorded `uninstall` when

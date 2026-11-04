@@ -10,7 +10,9 @@ the config dir — its text spliced at the line, its mcp/skills/overrides merged
 - removal: deleting the one directive line and re-applying into the same root leaves
   no trace of the layer anywhere — files, backups, symlink targets — while the base
   config survives; verify reports the pending removal first;
-- conflicts abort every verb before any write, naming the layer file and key path.
+- conflicts abort every verb before any write, naming the layer file and key path;
+- machine profile: a `layers` allowlist keeps or drops a layer on one machine; a layer
+  left out leaves no trace, and naming a layer that is not included is refused.
 
 Sandbox dirs only; never touches $HOME. Plain asserts. Run from repo root.
 """
@@ -27,6 +29,7 @@ sys.path.insert(0, str(REPO))
 from core import agentsync                                          # noqa: E402
 from core.instructions import IncludeError, expand, layers          # noqa: E402
 from core.layers import LayerConflict, merge_deep, merge_named      # noqa: E402
+from core.util import ConfigError                                  # noqa: E402
 from core.util import vscode_user_dir                               # noqa: E402
 
 TOKEN = "zephyrteam"   # appears in every piece of the layer, nowhere in the base
@@ -175,6 +178,61 @@ def user_scope_layer_lifecycle():
         assert run(["verify", *common])[0] == 0
 
 
+def set_profile_layers(cfg: Path, names) -> None:
+    prof = json.loads((cfg / "profile.json").read_text())
+    if names is None:
+        prof.pop("layers", None)
+    else:
+        prof["layers"] = names
+    (cfg / "profile.json").write_text(json.dumps(prof))
+
+
+def unit_profile_allowlist():
+    with tempfile.TemporaryDirectory() as tmp:
+        cfg = Path(tmp)
+        write_cfg(cfg)
+        zephyr = (cfg / "layers" / "zephyr").resolve()
+        text = f"ask {TOKEN} for reviews\n"
+        assert layers(cfg) == [zephyr] and text in expand(cfg / "instructions.md", cfg)
+
+        set_profile_layers(cfg, ["zephyr"])
+        assert layers(cfg) == [zephyr] and text in expand(cfg / "instructions.md", cfg)
+
+        set_profile_layers(cfg, [])
+        assert layers(cfg) == []
+        assert expand(cfg / "instructions.md", cfg) == "# Global\nbe deterministic\n\n", \
+            "a layer the profile leaves out splices nothing"
+
+        set_profile_layers(cfg, ["zephyr", "orbit"])
+        expect(ConfigError, lambda: layers(cfg), "profile.json", "orbit")
+        set_profile_layers(cfg, "zephyr")
+        expect(ConfigError, lambda: layers(cfg), "profile.json", "list of layer")
+
+
+def profile_drops_and_restores_a_layer():
+    with tempfile.TemporaryDirectory() as tmp:
+        root, cfg = Path(tmp) / "home", Path(tmp) / "cfg"
+        write_cfg(cfg)
+        common = ["--root", str(root), "--config", str(cfg), "--no-mcp-import"]
+        assert run(["apply", *common])[0] == 0
+        assert traces(root), "the layer must land before the profile drops it"
+
+        set_profile_layers(cfg, [])
+        assert run(["verify", *common])[0] == 1, "dropping the layer must read as drift"
+        assert run(["apply", *common])[0] == 0
+        assert not traces(root), f"layer survived the profile: {traces(root)}"
+        assert "be deterministic" in (root / ".claude/CLAUDE.md").read_text()
+        assert "context7" in json.loads((root / ".claude/mcp-servers.json").read_text())
+        cs = json.loads((root / ".claude/settings.json").read_text())
+        assert cs["enabledPlugins"] == {"base-plugin@market": True}
+        assert run(["verify", *common])[0] == 0
+
+        set_profile_layers(cfg, ["zephyr"])
+        assert run(["apply", *common])[0] == 0
+        assert f"ask {TOKEN}" in (root / ".claude/CLAUDE.md").read_text()
+        assert (root / f".claude/skills/{TOKEN}-skill").is_symlink()
+
+
 def project_scope_layer():
     with tempfile.TemporaryDirectory() as tmp:
         proj = Path(tmp) / "repo"
@@ -205,7 +263,9 @@ def conflict_aborts_before_writes():
 def main():
     unit_merge_rules()
     unit_layer_discovery_and_refusals()
+    unit_profile_allowlist()
     user_scope_layer_lifecycle()
+    profile_drops_and_restores_a_layer()
     project_scope_layer()
     conflict_aborts_before_writes()
     print("test_layers: PASS")

@@ -228,6 +228,10 @@ next `agentsync apply`, and `verify` reports a stale copy as drift.
   names must be unique across the base and its layers; overrides merge recursively
   (objects merge, lists concatenate, scalars must agree), and any conflict aborts with
   the layer file and key path. A layer can only be included from `instructions.md`.
+  A machine picks its layers in its local `profile.json`: `"layers": ["work"]` keeps
+  only the listed layers, `[]` keeps none, and without the key every included layer
+  applies. A layer left out leaves that machine like a deleted line would; a listed
+  name that `instructions.md` does not include is refused.
 - **Services** — a `services.json` (in `config/` or in a layer) declares background
   jobs the config keeps installed, each as two commands:
   `{"services": {"sync-agent": {"install": ["script/sync-agent", "install"],
