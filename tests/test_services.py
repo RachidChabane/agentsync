@@ -25,7 +25,7 @@ REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
 from core import agentsync                                        # noqa: E402
 from core.layers import LayerConflict                              # noqa: E402
-from core.services import declared, refuse_in_project              # noqa: E402
+from core.services import declared, disabled, refuse_in_project    # noqa: E402
 from core.util import ConfigError                                  # noqa: E402
 
 TOKEN = "nimbusjob"      # appears in the layer's paths and nowhere in the base
@@ -126,7 +126,8 @@ def unit_declaration():
         for bad in ({"services": {"x": "oops"}},
                     {"services": {"x": {"install": ["a"]}}},
                     {"services": {"x": {"install": [], "uninstall": ["a"]}}},
-                    {"services": {"x": {"install": ["a"], "uninstall": ["b", 3]}}}):
+                    {"services": {"x": {"install": ["a"], "uninstall": ["b", 3]}}},
+                    {"services": {"x": {"install": ["a"], "uninstall": ["b"], "enabled": "no"}}}):
             (layer / "services.json").write_text(json.dumps(bad))
             try:
                 declared(cfg)
@@ -134,6 +135,11 @@ def unit_declaration():
                 assert "service x" in str(e) and "services.json" in str(e), str(e)
             else:
                 raise AssertionError(f"malformed spec accepted: {bad}")
+
+        (layer / "services.json").write_text(json.dumps({"services": {
+            TOKEN: {**spec("v1"), "enabled": False}, "other": {**spec("v1"), "enabled": True}}}))
+        assert list(declared(cfg)) == ["other"], "a disabled service is not wanted"
+        assert disabled(cfg) == {TOKEN}
 
         (cfg / "instructions.md").write_text("# Global\n")
         assert declared(cfg) == {}, "a layer that is not included declares nothing"
@@ -198,6 +204,30 @@ def profile_leaves_the_layer_service_out():
         assert calls(layer) == ["install v1", "uninstall v1"], calls(layer)
         assert recorded(home) == {}
         assert run(["verify", *common])[0] == 0
+
+
+def disabling_uninstalls_and_enabling_reinstalls():
+    with sandbox_home() as (home, cfg):
+        layer = write_cfg(cfg)
+        common = ["--config", str(cfg), *ARGS]
+        assert run(["apply", *common])[0] == 0
+        assert calls(layer) == ["install v1"]
+
+        (layer / "services.json").write_text(json.dumps(
+            {"services": {TOKEN: {**spec("v1"), "enabled": False}}}))
+        code, out = run(["verify", *common])
+        assert code == 1 and f"{TOKEN}: disabled" in out and calls(layer) == ["install v1"], out
+        assert run(["apply", *common])[0] == 0
+        assert calls(layer) == ["install v1", "uninstall v1"], calls(layer)
+        assert recorded(home) == {}
+        assert run(["verify", *common])[0] == 0
+        assert run(["apply", *common])[0] == 0
+        assert len(calls(layer)) == 2, "a disabled service stays off"
+
+        (layer / "services.json").write_text(json.dumps(
+            {"services": {TOKEN: {**spec("v1"), "enabled": True}}}))
+        assert run(["apply", *common])[0] == 0
+        assert calls(layer)[-1] == "install v1", calls(layer)
 
 
 def failing_uninstall_keeps_the_record():
@@ -267,6 +297,7 @@ def main():
     unit_declaration()
     lifecycle()
     profile_leaves_the_layer_service_out()
+    disabling_uninstalls_and_enabling_reinstalls()
     failing_uninstall_keeps_the_record()
     failing_install_is_not_recorded()
     uninstall_verb_releases_everything()

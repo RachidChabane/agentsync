@@ -240,7 +240,9 @@ next `agentsync apply`, and `verify` reports a stale copy as drift.
   runs `install` once, and again only when the commands change (the old `uninstall`
   runs first); a service the config stops declaring — a deleted `@include` line
   included — has its recorded `uninstall` run on the next `apply`, and `agentsync
-  uninstall` runs them all. A failing command keeps the record, exits non-zero and is
+  uninstall` runs them all. `"enabled": false` on a service keeps its declaration
+  but turns it off: the next `apply` runs its `uninstall`, and `true` installs it again.
+  A failing command keeps the record, exits non-zero and is
   retried. `verify` and `diff` execute nothing and report the difference as drift.
   Commands run only against the real `$HOME`; a `--root` sandbox and project scope
   (which refuses `services.json`) never run or record one.

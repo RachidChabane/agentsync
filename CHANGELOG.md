@@ -25,6 +25,9 @@ All notable changes to this project are documented here. Format follows
   without the key, all). A layer left out contributes no text, MCP server, skill,
   override or service on that machine, and the next `apply` releases what it had
   installed; a listed name that `instructions.md` does not include is refused.
+- **Service switch**: `"enabled": false` on a declared service keeps its declaration
+  and turns it off; the next `apply` runs its recorded `uninstall`, `verify` reports it
+  as disabled, and `true` (or no key) installs it again.
 - **Services** (`core/services.py`): a `services.json` in the config dir or a layer
   declares a background job as an `install` and an `uninstall` command. `apply` installs
   it once and again only when the commands change, runs the recorded `uninstall` when

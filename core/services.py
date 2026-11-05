@@ -13,8 +13,11 @@ LaunchAgent, a cron entry, a daemon): the engine only decides *when* each one ru
 - `apply` runs `install` for a service that is not recorded yet, or whose commands
   changed (the recorded `uninstall` runs first). An unchanged service is left alone, so
   a job that acts at load time does not fire on every apply.
-- A recorded service the config no longer declares has its recorded `uninstall` run on
-  the next `apply`; `uninstall` runs it for all of them. A command that fails keeps the
+- A service may carry `"enabled": false`: it stays declared but does not run, so the
+  next `apply` treats it like a service the config dropped, and setting it back to
+  `true` (or removing the key) installs it again.
+- A recorded service the config no longer declares, or disables, has its recorded
+  `uninstall` run on the next `apply`; `uninstall` runs it for all of them. A command that fails keeps the
   record, so the next run retries, and the run exits non-zero.
 - `verify` and `diff` execute nothing: they compare what is declared with what is
   recorded and report the difference as drift.
@@ -35,7 +38,7 @@ from .layers import merge_named
 from .util import ConfigError, Ctx, Report, load_json_source
 
 SERVICES_FILE, SERVICES_KEY = "services.json", "services"
-INSTALL_KEY, UNINSTALL_KEY = "install", "uninstall"
+INSTALL_KEY, UNINSTALL_KEY, ENABLED_KEY = "install", "uninstall", "enabled"
 COMMAND_KEYS = (INSTALL_KEY, UNINSTALL_KEY)
 RECORD_OWNER = "services"
 RECORD_KIND = "service"
@@ -67,6 +70,8 @@ def _entry(name: str, spec, base: Path, source: Path) -> dict:
     where = f"{source}: service {name}"
     if not isinstance(spec, dict):
         raise ConfigError(f"{where} must be an object with {' and '.join(COMMAND_KEYS)}")
+    if not isinstance(spec.get(ENABLED_KEY, True), bool):
+        raise ConfigError(f"{where}: {ENABLED_KEY} must be true or false")
     entry = {"kind": RECORD_KIND}
     for key in COMMAND_KEYS:
         argv = spec.get(key)
@@ -77,11 +82,22 @@ def _entry(name: str, spec, base: Path, source: Path) -> dict:
 
 
 def declared(config_dir: Path) -> dict:
-    """name -> entry for every service the config dir and its included layers declare."""
+    """name -> entry for every enabled service the config dir and its included layers
+    declare."""
+    return {name: entry for name, (entry, on) in _declarations(config_dir).items() if on}
+
+
+def disabled(config_dir: Path) -> frozenset[str]:
+    """The names of the declared services set to `"enabled": false`."""
+    return frozenset(name for name, (_, on) in _declarations(config_dir).items() if not on)
+
+
+def _declarations(config_dir: Path) -> dict:
+    """name -> (entry, enabled) for every service the config dir and its layers declare."""
     services: dict = {}
     for base in (config_dir.resolve(), *layers(config_dir)):
         source = base / SERVICES_FILE
-        found = {name: _entry(name, spec, base, source)
+        found = {name: (_entry(name, spec, base, source), spec.get(ENABLED_KEY, True))
                  for name, spec in load_json_source(source).get(SERVICES_KEY, {}).items()}
         services = merge_named(services, found, "services", source)
     return services
@@ -99,7 +115,10 @@ def _record_path(ctx: Ctx, name: str) -> Path:
     return ctx.state_dir / RECORD_OWNER / name
 
 
-def reconcile(ctx: Ctx, services: dict, run: Runner = run_command) -> Report:
+def reconcile(ctx: Ctx, services: dict, run: Runner = run_command,
+              switched_off: frozenset = frozenset()) -> Report:
+    """Converge the recorded services on `services` (the enabled ones); `switched_off`
+    names the declared but disabled ones, so the report can say so."""
     rep = Report(RECORD_OWNER)
     recorded = ctx.record.owned_by(RECORD_OWNER)
     wanted = {_record_path(ctx, name): entry for name, entry in services.items()}
@@ -109,7 +128,7 @@ def reconcile(ctx: Ctx, services: dict, run: Runner = run_command) -> Report:
         rep.skipped("services: not managed outside the real home")
         return rep
     if ctx.check:
-        _report_drift(rep, recorded, wanted)
+        _report_drift(rep, recorded, wanted, switched_off)
     elif ctx.verb == "uninstall":
         ctx.record.replace(RECORD_OWNER, _release_all(rep, recorded, run))
     else:
@@ -117,7 +136,7 @@ def reconcile(ctx: Ctx, services: dict, run: Runner = run_command) -> Report:
     return rep
 
 
-def _report_drift(rep: Report, recorded: dict, wanted: dict) -> None:
+def _report_drift(rep: Report, recorded: dict, wanted: dict, switched_off: frozenset) -> None:
     for path, entry in wanted.items():
         if path not in recorded:
             rep.diff(f"service {path.name}: not installed")
@@ -126,7 +145,8 @@ def _report_drift(rep: Report, recorded: dict, wanted: dict) -> None:
         else:
             rep.ok(f"service {path.name}")
     for path in recorded.keys() - wanted.keys():
-        rep.diff(f"service {path.name}: no longer declared")
+        why = "disabled" if path.name in switched_off else "no longer declared"
+        rep.diff(f"service {path.name}: {why}")
 
 
 def _converge(rep: Report, recorded: dict, wanted: dict, run: Runner) -> dict:

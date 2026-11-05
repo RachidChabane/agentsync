@@ -243,7 +243,8 @@ def main(argv=None) -> int:
     reports = [run_adapter(ADAPTERS[h], ctx, args.no_mcp_import,
                            frozenset().union(*(p for o, p in declared.items() if o != h)))
                for h in wanted]
-    service_report = servicesmod.reconcile(ctx, services)
+    service_report = servicesmod.reconcile(
+        ctx, services, switched_off=servicesmod.disabled(config_dir))
     if service_report.lines:
         reports.append(service_report)
     drift = any(rep.drift for rep in reports)
