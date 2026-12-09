@@ -1,5 +1,5 @@
 {
-  "_comment": "Which harnesses to manage (also available: cursor, windsurf, zed, cline). Remove any you don't use; `init` only enables the ones it detects installed. Optional 'root' overrides the target (default: $HOME) — handy for dry-runs. 'enforcement' wires the determinism protocol (commit gate + session nudge) into each harness; set false for config-sync only. 'memory' (default true) tells a starting session what the other harnesses remember about the project; set false to remove that wiring. Optional 'layers' lists the layer directory names this machine takes (default: every layer instructions.md includes; [] for none).",
+  "_comment": "Which harnesses to manage (also available: codex, gemini, cursor, windsurf, zed, cline). Remove any you don't use; `init` only enables the ones it detects installed. Optional 'root' overrides the target (default: $HOME) — handy for dry-runs. 'enforcement' wires the determinism protocol (commit gate + session nudge) into each harness; set false for config-sync only. 'memory' (default true) tells a starting session what the other harnesses remember about the project; set false to remove that wiring. Optional 'layers' lists the layer directory names this machine takes (default: every layer instructions.md includes; [] for none).",
   "harnesses": ["claude", "copilot", "opencode", "vscode"],
   "enforcement": true
 }

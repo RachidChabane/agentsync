@@ -19,6 +19,8 @@ add() { detected+=("$1"); echo "  $1"; }
 { [ -d "$HOME/.codeium/windsurf" ] || have windsurf; } && add windsurf || true
 { [ -d "$HOME/.config/zed" ]       || have zed;      } && add zed      || true
 { [ -d "$HOME/.cline" ] || [ -d "$HOME/Documents/Cline" ] || have cline; } && add cline || true
+{ [ -d "$HOME/.codex" ]    || have codex;    } && add codex    || true
+{ [ -d "$HOME/.gemini" ]   || have gemini;   } && add gemini   || true
 [ ${#detected[@]} -gt 0 ] || echo "  none detected — edit config/profile.json by hand"
 
 echo "== Config =="

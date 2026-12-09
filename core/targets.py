@@ -145,15 +145,16 @@ class Json(File):
 class HookSpec:
     """One command hook, identified by a stable `marker` (the script basename) so an
     entry left behind after the repo moves is recognised and replaced, not duplicated."""
-    def __init__(self, event, command, marker, matcher=None, key="command"):
+    def __init__(self, event, command, marker, matcher=None, key="command", options=None):
         self.event, self.command, self.marker = event, command, marker
-        self.matcher, self.key = matcher, key
+        self.matcher, self.key, self.options = matcher, key, options or {}
 
     def entry(self) -> dict:
         if self.key == "bash":
             e: dict = {"type": "command", "bash": self.command, "timeoutSec": 130}
         else:
             e = {"hooks": [{"type": "command", "command": self.command}]}
+            e["hooks"][0].update(self.options)  # handler fields in the harness's own dialect
         if self.matcher:
             e["matcher"] = self.matcher
         return e
@@ -341,55 +342,68 @@ class Stale(Target):
         ctx.ledger.forget(self.path)
 
 
-class ClaudeMcp(Target):
-    """Claude's user-scope MCP can't be symlinked (stateful ~/.claude.json), so import via
-    the CLI. Idempotent: a sidecar records the imported set; unchanged => no CLI churn;
-    dropped servers are pruned. Skipped unless writing into the real $HOME with the CLI."""
+class CliMcp(Target):
+    """User-scope MCP servers a harness keeps in a file agentsync cannot merge (Claude's
+    stateful ~/.claude.json, Codex's TOML config), so they go through the harness's own
+    CLI. The adapter supplies the argv that adds one server and the argv that removes
+    one. Idempotent: a sidecar records the imported set; unchanged => no CLI churn;
+    dropped servers are pruned. Skipped unless writing into the real $HOME with the CLI.
+    `unsupported` names servers the CLI cannot express, each with the reason."""
     label = "mcp-import"
 
-    def __init__(self, servers: dict, root: Path):
-        self.servers, self.sidecar = servers, root / ".claude" / ".agentsync-mcp.json"
-        self.root = root
+    def __init__(self, cli: str, servers: dict, sidecar: Path, add, remove,
+                 unsupported: dict | None = None):
+        self.cli, self.servers, self.sidecar = cli, servers, sidecar
+        self.add, self.remove = add, remove
+        self.unsupported = unsupported or {}
 
     def _prev(self) -> dict:
         return load_json(self.sidecar) or {}
 
+    def _run(self, argv: list) -> bool:
+        return subprocess.run([self.cli, *argv], capture_output=True).returncode == 0
+
     def process(self, ctx, rep):
         import shutil
-        have_cli = bool(shutil.which("claude"))
+        for name, reason in self.unsupported.items():
+            rep.skipped(f"mcp-import: {name} left out ({reason})")
+        have_cli = bool(shutil.which(self.cli))
         manageable = ctx.root == Path.home() and have_cli
         prev = self._prev()
         if ctx.check:
             if not manageable:
-                rep.skipped("mcp-import: not manageable here (sandbox or no `claude` CLI)")
+                rep.skipped(f"mcp-import: not manageable here (sandbox or no `{self.cli}` CLI)")
             elif prev != self.servers:
-                self._pending(ctx, rep, "mcp-import: Claude MCP servers differ",
-                              "claude-mcp", dump(prev), dump(self.servers))
+                self._pending(ctx, rep, f"mcp-import: {self.cli} MCP servers differ",
+                              f"{self.cli}-mcp", dump(prev), dump(self.servers))
             else:
                 rep.ok("mcp-import: up to date")
             return
         if ctx.verb == "uninstall":
             if have_cli:
                 for name in prev:
-                    subprocess.run(["claude", "mcp", "remove", name, "-s", "user"], capture_output=True)
+                    self._run(self.remove(name))
             if self.sidecar.exists():
                 self.sidecar.unlink()
-            rep.removed("mcp-import: removed Claude MCP servers")
+            rep.removed(f"mcp-import: removed {self.cli} MCP servers")
             return
         # apply
-        if ctx.root != Path.home() or not have_cli:
-            rep.skipped("mcp-import: sandbox or no `claude` CLI — artifact written, import skipped")
+        if not manageable:
+            rep.skipped(f"mcp-import: sandbox or no `{self.cli}` CLI — import skipped")
             return
         if prev == self.servers:
             rep.ok("mcp-import: up to date")
             return
         for name in set(prev) - set(self.servers):
-            subprocess.run(["claude", "mcp", "remove", name, "-s", "user"], capture_output=True)
+            self._run(self.remove(name))
             rep.removed(f"mcp-import: prune {name}")
+        added = {}
         for name, spec in self.servers.items():
-            subprocess.run(["claude", "mcp", "remove", name, "-s", "user"], capture_output=True)
-            r = subprocess.run(["claude", "mcp", "add-json", name, dump(spec).strip(), "-s", "user"],
-                               capture_output=True)
-            (rep.wrote if r.returncode == 0 else rep.skipped)(f"mcp-import: {name}")
+            self._run(self.remove(name))
+            if self._run(self.add(name, spec)):
+                added[name] = spec
+                rep.wrote(f"mcp-import: {name}")
+            else:  # left out of the record, so verify reports it and the next apply retries
+                rep.skipped(f"mcp-import: {name} (`{self.cli}` refused it)")
         self.sidecar.parent.mkdir(parents=True, exist_ok=True)
-        self.sidecar.write_text(dump(self.servers))
+        self.sidecar.write_text(dump(added))

@@ -1,6 +1,6 @@
 """Claude Code adapter. ~/.claude/{CLAUDE.md, settings.json, mcp-servers.json}.
 User-scope MCP lives in the stateful ~/.claude.json (can't be symlinked) → an artifact
-file plus a ClaudeMcp target that imports it via the CLI.
+file plus a CliMcp target that imports it via the `claude` CLI.
 
 Auto memory: one directory per repository, ~/.claude/projects/<slug>/memory/, where
 <slug> is the repository path with every non-alphanumeric character turned into `-`.
@@ -12,8 +12,8 @@ from pathlib import Path
 
 from . import MEMORY_HOOK, Adapter, session_start_context
 from ..memory import PROJECT_SCOPE, NoteStore
-from ..targets import ClaudeMcp, File, HookSpec, Json, Merge
-from ..util import Ctx
+from ..targets import CliMcp, File, HookSpec, Json, Merge
+from ..util import Ctx, dump
 
 MEMORY_INDEX = "MEMORY.md"
 
@@ -81,6 +81,8 @@ class Claude(Adapter):
             Merge(base / "settings.json",
                   owned=[(("skillOverrides",), overrides)] + extra_owned,
                   hooks=hooks, extra_hooks=extra_hooks, label="settings"),
-            ClaudeMcp(servers, ctx.root),
+            CliMcp("claude", servers, base / ".agentsync-mcp.json",
+                   add=lambda name, spec: ["mcp", "add-json", name, dump(spec).strip(), "-s", "user"],
+                   remove=lambda name: ["mcp", "remove", name, "-s", "user"]),
             *self._skill_links(ctx, base / "skills"),
         ]

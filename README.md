@@ -9,8 +9,8 @@ determinism-over-AI protocol that makes itself stick in every repo.**
 
 You configure your AI coding setup *once* — instructions, MCP servers, skill
 availability, enforcement — and `agentsync` renders it into each tool's native files
-(Claude Code, GitHub Copilot CLI, OpenCode, VS Code Copilot, Cursor, Windsurf, Zed,
-Cline). It's LLM-agnostic, harness-agnostic, and token-efficient by design. What one
+(Claude Code, GitHub Copilot CLI, OpenCode, VS Code Copilot, Codex CLI, Gemini CLI,
+Cursor, Windsurf, Zed, Cline). It's LLM-agnostic, harness-agnostic, and token-efficient by design. What one
 tool learns about a project is not locked into it either: a starting session is told
 what the other tools remember ([cross-harness memory](#cross-harness-memory)).
 
@@ -36,7 +36,7 @@ After that, edit `config/` and re-run `make apply` to update — idempotent.
 ```text
 core/                 the engine — mechanism only, never holds personal data
   agentsync.py          reconciler CLI: apply / verify / diff / uninstall / doctor / docs
-  targets.py            declarative convergence primitives (Link, File, Json, Merge, ClaudeMcp)
+  targets.py            declarative convergence primitives (Link, File, Json, Merge, CliMcp)
   adapters/             one module per harness — the ONLY place per-harness knowledge lives
   enforcement/          determinism-protocol hooks (commit gate, session nudge, OpenCode plugin)
   memory/               cross-harness memory: digest of the other harnesses' notes + its hook and plugin
@@ -125,6 +125,8 @@ exactly what moves, and anything not listed below is yours to hand-edit freely.
 | Copilot | `copilot-instructions.md`; `disabledSkills`; the userPromptSubmitted + preToolUse hooks; the sessionStart memory hook; `mcp-config.json` | everything else |
 | OpenCode | `opencode.json` keys `mcp`, `permission.skill`, `instructions`; the rendered `~/.config/agentsync/opencode-instructions.md`; the `determinism.js` and `agentsync-memory.js` plugin links | every other key |
 | VS Code | the instructions block, `chat.useCustomAgentHooks`, its `chat.hookFilesLocations` + a dedicated `vscode-hooks.json` | everything else; its memory files |
+| Codex | `~/.codex/AGENTS.md`; the SessionStart + PreToolUse[Bash] determinism hooks and the SessionStart memory hook in `hooks.json`; the MCP servers added through `codex mcp add`; one link per visible skill in `skills/` | `config.toml`; every other hook; its memories |
+| Gemini | `~/.gemini/AGENTS.md`; `settings.json` keys `context.fileName`, `mcpServers`, `skills.disabled`; the SessionStart + BeforeTool[run_shell_command] determinism hooks; the SessionStart memory hook | every other settings key/hook; `GEMINI.md` and its project memory |
 | Cursor | `mcpServers` in `~/.cursor/mcp.json` (global rules are settings-UI-only — no file to manage) | every other key |
 | Windsurf | `global_rules.md`; `mcpServers` in `mcp_config.json` | every other key |
 | Zed | `~/.config/zed/AGENTS.md` (its MCP lives in JSONC `settings.json` — untouched) | everything else |
@@ -212,6 +214,15 @@ adapter declares it doesn't manage those (`capabilities()`) instead of faking it
 same applies to the file-based harnesses (Cursor, Windsurf, Zed, Cline): instructions
 and/or MCP where the tool has a real file surface, nothing faked where it doesn't.
 
+Codex CLI and Gemini CLI take all five rows. Codex keeps settings and MCP servers in
+`config.toml`, which is not rendered: its servers go through `codex mcp add`, a server
+that needs a request header is reported and left out, `overrides.json` accepts only
+`hooks` for it, and a skill tiered `user-invocable-only` or `off` is not linked (Codex has no setting that
+hides a skill from the model alone). Codex runs a hook
+once it is trusted: open `/hooks` in Codex after the first `apply`. Gemini CLI writes
+what it is asked to remember into `~/.gemini/GEMINI.md`, so the instructions are
+rendered beside it as `AGENTS.md` and `context.fileName` names both files.
+
 Instructions are **rendered**, never symlinked: every harness gets its own copy (a
 file, or an inline settings block), so an edit to `config/` reaches the tools on the
 next `agentsync apply`, and `verify` reports a stale copy as drift.
@@ -267,7 +278,8 @@ Directory: /Users/me/.claude/projects/-Users-me-dev-shop/memory
 ```
 
 It is an index, not a copy: one line per note, the directory that holds the full
-notes (the agent opens the one it needs), who wrote it and when it last changed. The
+notes (the agent opens the one it needs), who wrote it and when it last changed. A
+store that is a single file (Gemini's `GEMINI.md`) is listed by its own lines. The
 whole digest is capped at 8,000 characters, split evenly between stores; a list that
 does not fit ends with how many entries remain and where to read them. A project
 nobody has notes on adds nothing to the session.
@@ -278,6 +290,8 @@ nobody has notes on adds nothing to the session.
 | VS Code Copilot | memory-tool files in the extension's storage: user notes, and the notes of the workspace opened on the project | SessionStart hook in its hooks file (Local harness); its Copilot harness reads Copilot CLI's hooks |
 | Copilot CLI | none — Copilot Memory is stored by GitHub, not on disk | sessionStart hook |
 | OpenCode | none — it keeps no notes | plugin (system prompt; OpenCode 2, and 1.18.29 or later) |
+| Codex CLI | `~/.codex/memories_v2/` or `~/.codex/memories/` (`memory_summary.md`; the one updated last), when its `memories` feature is on; one store for every project | SessionStart hook |
+| Gemini CLI | `~/.gemini/GEMINI.md`, and the project's private memory directory `~/.gemini/tmp/<project>/memory/` (`MEMORY.md` index) | SessionStart hook |
 | Cline | the project's `memory-bank/` directory | a paragraph in its rules file |
 | Windsurf | none — the format of its generated memories is undocumented | a paragraph in `global_rules.md` |
 | Zed | none — it keeps no notes | a paragraph in its `AGENTS.md` |
@@ -320,7 +334,7 @@ calls (cheaper, predictable, testable):
 
 Different bets. [rulesync](https://github.com/dyoshikawa/rulesync) is *broad*: it
 generates and imports config across 30+ tools, one-shot. [mcpm](https://github.com/pathintegral-institute/mcpm)
-manages MCP servers only. agentsync is *narrow and stateful*: eight harnesses, but a full
+manages MCP servers only. agentsync is *narrow and stateful*: ten harnesses, but a full
 reconciliation loop — `verify` (drift, exit 1), `diff` (preview), `uninstall` (surgical,
 `.bak` restore) — plus the determinism enforcement layer, none of which either offers.
 Pick agentsync when you want your AI config *controlled* (CI-gated drift, reversible

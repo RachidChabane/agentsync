@@ -101,6 +101,7 @@ def main():
 
     enforcement_off()
     instruction_variants()
+    codex_and_gemini()
     print("\ntest_apply: PASS")
 
 
@@ -154,6 +155,116 @@ def instruction_variants():
         assert oc["instructions"] == [str(root / ".config/agentsync/opencode-instructions.md")]
         assert rendered.read_text().endswith("## OC-only\n"), "variant not appended for OpenCode"
         assert "## Claude-only" not in rendered.read_text(), "another harness's variant leaked"
+
+
+FAKE_CODEX = """#!/bin/sh
+printf '%s\\n' "$*" >> "$CODEX_CALLS"
+"""
+
+
+def codex_and_gemini():
+    """Codex: AGENTS.md, hooks.json merged beside the user's hooks, MCP through its CLI
+    (a server needing a header is reported, not sent), hidden skills not linked.
+    Gemini: instructions beside GEMINI.md (never written), settings.json keys and hooks."""
+    import os
+    from unittest import mock
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        root, cfg, bin_dir, calls = tmp / "home", tmp / "cfg", tmp / "bin", tmp / "calls.txt"
+        write_config(cfg)
+        for name in ("always", "dead"):
+            (cfg / "skills" / name).mkdir(parents=True)
+            (cfg / "skills" / name / "SKILL.md").write_text(f"---\nname: {name}\n---\n")
+        (cfg / "skills.json").write_text(json.dumps({"skills": {
+            "always": {"tier": "on", "source": str(cfg / "skills" / "always")},
+            "dead": {"tier": "off", "source": str(cfg / "skills" / "dead")}}}))
+        (cfg / "profile.json").write_text(json.dumps({"harnesses": ["codex", "gemini"]}))
+        (cfg / "mcp.json").write_text(json.dumps({"servers": {
+            "context7": {"transport": "http", "url": "https://mcp.context7.com/mcp"},
+            "db": {"transport": "stdio", "command": "npx", "args": ["-y", "db-mcp@latest"]},
+            "secret": {"transport": "http", "url": "https://api.x.com/mcp",
+                       "auth": {"header": "x-key", "env": "X_KEY"}}}}))
+        user_hook = {"hooks": [{"type": "command", "command": "status-reporter"}]}
+        (root / ".codex").mkdir(parents=True)
+        (root / ".codex/hooks.json").write_text(json.dumps({"hooks": {"SessionStart": [user_hook]}}))
+        (root / ".gemini").mkdir(parents=True)
+        (root / ".gemini/GEMINI.md").write_text("## Gemini Added Memories\n- prefers tabs\n")
+        (root / ".gemini/settings.json").write_text(json.dumps({"security": {"auth": {"selectedType": "oauth-personal"}}}))
+        bin_dir.mkdir()
+        (bin_dir / "codex").write_text(FAKE_CODEX)
+        (bin_dir / "codex").chmod(0o755)
+        common = ["--root", str(root), "--config", str(cfg)]
+        env = {"PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}", "CODEX_CALLS": str(calls)}
+
+        with mock.patch.dict(os.environ, env), mock.patch.object(Path, "home", return_value=root):
+            assert agentsync.main(["apply", *common]) == 0
+            sent = calls.read_text().splitlines()
+            assert "mcp add context7 --url https://mcp.context7.com/mcp" in sent, sent
+            assert "mcp add db -- npx -y db-mcp@latest" in sent, sent
+            assert not any("secret" in line for line in sent), "a server needing a header was sent"
+            assert agentsync.main(["verify", *common]) == 0, "verify dirty right after apply"
+            calls.write_text("")
+            assert agentsync.main(["apply", *common]) == 0
+            assert calls.read_text() == "", "an unchanged server set must not call the CLI again"
+
+            assert (root / ".codex/AGENTS.md").read_text().startswith("# Global")
+            ch = json.loads((root / ".codex/hooks.json").read_text())["hooks"]
+            assert user_hook in ch["SessionStart"], "clobbered the user's Codex hook"
+            assert [g["matcher"] for g in ch["PreToolUse"]] == ["^Bash$"]
+            recall = [g["hooks"][0] for g in ch["SessionStart"] if "memory-recall.sh" in g["hooks"][0]["command"]]
+            assert recall[0]["additionalContextLimit"] == 4000, recall
+            assert "guard-commit.sh" in ch["PreToolUse"][0]["hooks"][0]["command"]
+            assert (root / ".codex/skills/always").is_symlink()
+            assert not (root / ".codex/skills/dead").exists(), "Codex cannot hide a skill: not linked"
+
+            gs = json.loads((root / ".gemini/settings.json").read_text())
+            assert gs["security"] == {"auth": {"selectedType": "oauth-personal"}}, "clobbered user key"
+            assert gs["context"]["fileName"] == ["GEMINI.md", "AGENTS.md"]
+            assert gs["mcpServers"]["context7"] == {"httpUrl": "https://mcp.context7.com/mcp"}
+            assert gs["mcpServers"]["secret"]["headers"] == {"x-key": "${X_KEY}"}
+            assert gs["mcpServers"]["db"] == {"command": "npx", "args": ["-y", "db-mcp@latest"]}
+            assert gs["skills"]["disabled"] == ["dead"]
+            gate = gs["hooks"]["BeforeTool"][0]
+            assert gate["matcher"] == "run_shell_command" and gate["hooks"][0]["timeout"] == 130000
+            assert (root / ".gemini/AGENTS.md").read_text().startswith("# Global")
+            assert (root / ".gemini/GEMINI.md").read_text() == "## Gemini Added Memories\n- prefers tabs\n", \
+                "Gemini's own memory file must never be written"
+            assert (root / ".gemini/skills/dead").is_symlink(), "Gemini hides through settings"
+
+            (cfg / "overrides.json").write_text(json.dumps({"codex": {"model": "x"}}))
+            for verb in ("verify", "doctor", "docs"):
+                try:
+                    agentsync.main([verb, *common])
+                    raise AssertionError("a Codex setting that cannot be rendered must be refused")
+                except SystemExit as e:
+                    assert "codex accepts only `hooks`" in str(e), (verb, e)
+
+            (cfg / "overrides.json").write_text(json.dumps({"gemini": {
+                "context": {"loadMemoryFromIncludeDirectories": True}, "skills": {"enabled": True}}}))
+            assert agentsync.main(["apply", *common]) == 0
+            gs = json.loads((root / ".gemini/settings.json").read_text())
+            assert gs["context"] == {"loadMemoryFromIncludeDirectories": True,
+                                     "fileName": ["GEMINI.md", "AGENTS.md"]}, gs["context"]
+            assert gs["skills"] == {"enabled": True, "disabled": ["dead"]}, gs["skills"]
+            assert agentsync.main(["verify", *common]) == 0
+            (cfg / "overrides.json").unlink()
+            assert agentsync.main(["apply", *common]) == 0
+
+            (bin_dir / "codex").write_text(FAKE_CODEX + 'case "$*" in "mcp add db"*) exit 1;; esac\n')
+            (cfg / "mcp.json").write_text(json.dumps({"servers": {
+                "db": {"transport": "stdio", "command": "npx", "args": ["-y", "db-mcp@2"]}}}))
+            assert agentsync.main(["apply", *common]) == 0
+            assert agentsync.main(["verify", *common]) == 1, "a server Codex refused must stay pending"
+            (bin_dir / "codex").write_text(FAKE_CODEX)
+            assert agentsync.main(["apply", *common]) == 0
+            assert agentsync.main(["verify", *common]) == 0
+
+            calls.write_text("")
+            assert agentsync.main(["uninstall", *common]) == 0
+            assert calls.read_text().splitlines() == ["mcp remove db"]
+        assert json.loads((root / ".codex/hooks.json").read_text()) == {"hooks": {"SessionStart": [user_hook]}}
+        assert not (root / ".gemini/AGENTS.md").exists()
+        assert (root / ".gemini/GEMINI.md").exists()
 
 
 if __name__ == "__main__":

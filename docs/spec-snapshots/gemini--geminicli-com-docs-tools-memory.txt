@@ -1,0 +1,246 @@
+Memory files | Gemini CLI Skip to content
+Unpaid tier and Google One users: Gemini CLI was replaced by Antigravity CLI on June 18th, 2026. To learn more, visit Antigravity.
+Gemini CLI has not been optimized for Gemini 4 Neon. To use Gemini 4 Neon, please use Antigravity.
+Gemini CLI
+Home
+Extensions
+Browse extensions
+About Extensions
+Docs
+Reference
+Resources
+Changelog
+Search CtrlK
+Cancel
+Feedback GitHub GitHub
+Select theme DarkLightAuto
+Home
+Extensions
+Browse extensions
+About Extensions
+Docs
+Get started
+Overview
+Quickstart
+Installation
+Authentication
+CLI cheatsheet
+Gemini 3 on Gemini CLI
+Use Gemini CLI
+File management
+Get started with Agent Skills
+Manage context and memory
+Execute shell commands
+Manage sessions and history
+Plan tasks with todos
+Use Plan Mode with model steering 🔬
+Web search and fetch
+Set up an MCP server
+Automate tasks
+Features
+Extensions
+Overview
+User guide: Install and manage
+Developer guide: Build extensions
+Developer guide: Best practices
+Developer guide: Releasing
+Developer guide: Reference
+Agent Skills
+Overview
+Get started with Agent Skills
+Creating Agent Skills
+Using Agent Skills
+Developer guide: Best practices
+Auto Memory 🔬
+Checkpointing
+Headless mode
+Git worktrees 🔬
+Hooks
+Overview
+Reference
+IDE integration
+Overview
+Developer guide: ACP mode
+MCP servers
+Overview
+Resource tools
+Model routing
+Model selection
+Model steering 🔬
+Notifications 🔬
+Plan mode
+Subagents
+Remote subagents
+Rewind
+Sandboxing
+Settings
+Telemetry
+Token caching
+Configuration
+Custom commands
+Enterprise configuration
+Ignore files (.geminiignore)
+Model configuration
+Project context (GEMINI.md)
+Settings
+System prompt override
+Themes
+Trusted folders
+Development
+Behavioral evaluations
+Contribution guide
+Integration testing
+Issue and PR automation
+Local development
+NPM package structure
+Reference
+Command reference
+Configuration reference
+Keyboard shortcuts
+Memory import processor
+Policy engine
+Tools reference
+Resources
+FAQ
+Quota and pricing
+Terms and privacy
+Troubleshooting
+Uninstall
+Changelog
+Release notes
+Stable release
+Preview release
+Get started
+Overview
+Quickstart
+Installation
+Authentication
+CLI cheatsheet
+Gemini 3 on Gemini CLI
+Use Gemini CLI
+File management
+Get started with Agent Skills
+Manage context and memory
+Execute shell commands
+Manage sessions and history
+Plan tasks with todos
+Use Plan Mode with model steering 🔬
+Web search and fetch
+Set up an MCP server
+Automate tasks
+Features
+Extensions
+Overview
+User guide: Install and manage
+Developer guide: Build extensions
+Developer guide: Best practices
+Developer guide: Releasing
+Developer guide: Reference
+Agent Skills
+Overview
+Get started with Agent Skills
+Creating Agent Skills
+Using Agent Skills
+Developer guide: Best practices
+Auto Memory 🔬
+Checkpointing
+Headless mode
+Git worktrees 🔬
+Hooks
+Overview
+Reference
+IDE integration
+Overview
+Developer guide: ACP mode
+MCP servers
+Overview
+Resource tools
+Model routing
+Model selection
+Model steering 🔬
+Notifications 🔬
+Plan mode
+Subagents
+Remote subagents
+Rewind
+Sandboxing
+Settings
+Telemetry
+Token caching
+Configuration
+Custom commands
+Enterprise configuration
+Ignore files (.geminiignore)
+Model configuration
+Project context (GEMINI.md)
+Settings
+System prompt override
+Themes
+Trusted folders
+Development
+Behavioral evaluations
+Contribution guide
+Integration testing
+Issue and PR automation
+Local development
+NPM package structure
+GitHub
+Select theme DarkLightAuto
+Reference
+Command reference
+Configuration reference
+Keyboard shortcuts
+Memory import processor
+Policy engine
+Tools reference
+GitHub
+Select theme DarkLightAuto
+Resources
+FAQ
+Quota and pricing
+Terms and privacy
+Troubleshooting
+Uninstall
+GitHub
+Select theme DarkLightAuto
+Releases
+Release notes
+Stable release
+Preview release
+GitHub
+Select theme DarkLightAuto
+On this page
+Introduction
+Technical reference
+Technical behavior
+Use cases
+Next steps
+On this page
+Introduction
+Technical reference
+Technical behavior
+Use cases
+Next steps
+Memory files
+Copy as Markdown Copied!
+Gemini CLI persists durable facts, user preferences, and project details by editing Markdown memory files directly.
+Technical reference
+Section titled “Technical reference”
+The agent routes memories to the appropriate Markdown file: shared project instructions go in repository GEMINI.md files, private project notes go in the per-project private memory folder, and cross-project personal preferences go in the global ~/.gemini/GEMINI.md file.
+Technical behavior
+Section titled “Technical behavior”
+Storage: Edits Markdown files with write_file or replace.
+Loading: The stored facts are automatically included in the hierarchical context system for all future sessions.
+Format: Keeps durable instructions concise and avoids duplicating the same fact across multiple memory tiers.
+Use cases
+Section titled “Use cases”
+Persisting user preferences (for example, “I prefer functional programming”).
+Saving project-wide architectural decisions.
+Storing frequently used aliases or system configurations.
+Next steps
+Section titled “Next steps”
+Follow the Memory management guide for practical examples.
+Learn how the Project context (GEMINI.md) system loads this information.
+This website uses cookies from Google to deliver and enhance the quality of its services and to analyze traffic.
+I understand.
+Terms | Privacy

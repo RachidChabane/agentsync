@@ -58,15 +58,16 @@ def main():
         sys.exit(f"refusing: {path} already exists")
 
     text = INIT.read_text()
-    if f'"{name}"' in text or f"import {cls}\b" in text:
+    if f'"{name}"' in text or re.search(rf"import {cls}\b", text):
         sys.exit(f"refusing: {name}/{cls} already referenced in {INIT.name}")
 
-    path.write_text(TEMPLATE.format(Cls=cls, name=name))
-
     # Register: add the import after the last adapter import, and into ADAPTERS.
-    text = re.sub(r"(from \.zed import Zed\s+# noqa: E402\n)",
-                  rf"\1from .{name} import {cls}          # noqa: E402\n", text, count=1)
-    text = text.replace("Cline())}", f"Cline(), {cls}())}}")
+    text, imported = re.subn(r"(from \.zed import Zed\s+# noqa: E402\n)",
+                             rf"\1from .{name} import {cls}          # noqa: E402\n", text, count=1)
+    text, listed = re.subn(r"(ADAPTERS = \{[^}]*\(\))(\)\})", rf"\1, {cls}()\2", text, count=1)
+    if not (imported and listed):
+        sys.exit(f"refusing: the adapter registry in {INIT.name} is not where expected")
+    path.write_text(TEMPLATE.format(Cls=cls, name=name))
     INIT.write_text(text)
 
     print(f"created {path.relative_to(REPO)} and registered {cls} in {INIT.name}\n")

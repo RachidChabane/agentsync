@@ -28,7 +28,7 @@ from core import profile as profilemod
 from core import services as servicesmod
 from core import skills as skillmod
 from core.adapters import ADAPTERS
-from core.targets import ClaudeMcp, Link, Stale
+from core.targets import CliMcp, Link, Stale
 from core.util import ConfigError, Ctx, Report
 
 REPO = Path(__file__).resolve().parents[1]
@@ -73,6 +73,8 @@ def _installed(name: str, root: Path) -> bool:
         "windsurf": [root / ".codeium/windsurf", "windsurf"],
         "zed": [root / ".config/zed", "zed"],
         "cline": [root / ".cline", root / "Documents/Cline", "cline"],
+        "codex": [root / ".codex", "codex"],
+        "gemini": [root / ".gemini", "gemini"],
     }
     for p in probes.get(name, []):
         if isinstance(p, Path) and p.exists():
@@ -159,7 +161,7 @@ def run_adapter(adapter, ctx: Ctx, no_mcp_import: bool, claimed: frozenset = fro
         rep.skipped("no project-scope surface")
         return rep
     for t in tgts + stale:
-        if no_mcp_import and isinstance(t, ClaudeMcp):
+        if no_mcp_import and isinstance(t, CliMcp):
             continue
         t.process(ctx, rep)
     if ctx.verb == "apply":
@@ -171,7 +173,13 @@ def run_adapter(adapter, ctx: Ctx, no_mcp_import: bool, claimed: frozenset = fro
 
 
 def main(argv=None) -> int:
-    argv = sys.argv[1:] if argv is None else argv
+    try:  # a config an adapter cannot render ends any verb with one line, not a traceback
+        return _dispatch(sys.argv[1:] if argv is None else argv)
+    except ConfigError as e:
+        sys.exit(f"error: {e}")
+
+
+def _dispatch(argv: list) -> int:
     if argv[:1] == ["pack"]:  # sibling concern: plugin packaging (needs no config dir)
         from core import plugpack
         return plugpack.main(argv[1:])
@@ -189,7 +197,7 @@ def main(argv=None) -> int:
     ap.add_argument("--root", help="target root to write into (default: $HOME)")
     ap.add_argument("--config", help="config dir (default: ./config, else ./config.example)")
     ap.add_argument("--harness", action="append", help="limit to these harnesses (repeatable)")
-    ap.add_argument("--no-mcp-import", action="store_true", help="skip the Claude MCP CLI import")
+    ap.add_argument("--no-mcp-import", action="store_true", help="skip the MCP import through a harness CLI (Claude, Codex)")
     ap.add_argument("--json", action="store_true",
                     help="machine-readable output (verify/diff only); exit codes unchanged")
     ap.add_argument("--project", nargs="?", const=".", metavar="DIR",

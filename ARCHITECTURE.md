@@ -26,15 +26,15 @@ brings their own policy. Everything else below is downstream of this cut.
 ## Patterns applied (and where they earn their place)
 
 - **Adapter + Registry (Open/Closed).** Each harness implements a tiny interface
-  (`capabilities()`, `apply(ctx)`). `ADAPTERS` is a plain dict. Eight real
-  implementations justify the abstraction (the four file-based ones share a
+  (`capabilities()`, `targets(ctx)`). `ADAPTERS` is a plain dict. Ten real
+  implementations justify the abstraction (the file-based ones share a
   `FileHarness` base — paths + an MCP entry renderer); there is deliberately **no**
   plugin-discovery DSL or dynamic loader — that would be speculative for in-repo adapters.
 - **Reconciliation loop (declarative IaC, à la Terraform/Ansible).** Each adapter
   describes *what it manages* as a list of `targets.py` objects (Link / Json / Merge /
-  ClaudeMcp); the reconciler interprets that one description for **five verbs** — apply
+  CliMcp); the reconciler interprets that one description for **five verbs** — apply
   (converge), verify (drift), diff (preview), uninstall (surgical removal), doctor
-  (inspect). Adding a verb touches the targets, not the four adapters.
+  (inspect). Adding a verb touches the targets, not the adapters.
   Every helper is idempotent, so re-running is a no-op and `verify` right after `apply`
   is clean. Drift for shared files (e.g. `settings.json`) is defined as *"would our
   managed keys change?"* — computed by running the same idempotent mutation on a copy —
@@ -109,15 +109,15 @@ session. What `core/memory` does instead is read-only and stateless: at session 
 tell the starting harness what the others hold for this project.
 
 - **Where notes live is harness knowledge**, so it sits in the adapters:
-  `memory_stores(home, roots)` returns the directories of markdown notes a harness keeps
-  for a project. A harness whose memory is not a readable file (Copilot's cloud memory,
+  `memory_stores(home, roots)` returns the markdown notes a harness keeps for a project,
+  a directory of note files or a single file. A harness whose memory is not a readable file (Copilot's cloud memory,
   Windsurf's undocumented format) returns nothing, like any other missing surface.
 - **How a harness is told is harness knowledge too**: the adapter wires a session-start
   hook (or a plugin) and `memory_reply()` wraps the text in that harness's hook
   dialect. One script, `memory-recall.sh <harness>`, serves every hook harness.
 - **What is said is neutral**: one digest, built by `core/memory` from `NoteStore`
   values, the reader's own store left out. It is an index with provenance — entry
-  lines, the directory holding the full notes, the harness and the date — under a fixed
+  lines, the directory or file holding the full notes, the harness and the date — under a fixed
   character budget below the smallest documented cap on injected hook context. The
   agent reads a full note on demand, which is how the harnesses treat their own memory.
 - **Contradictions are labelled, not resolved.** Deciding which of two notes is true
@@ -188,7 +188,7 @@ machinery, because the problem shape differs:
   plumbing at the price of a grand unified schema (deliberately deferred, below).
 - **No Adapter ABC for two targets.** Per-tool knowledge lives in one module as a
   `TOOLMAP` dict + per-tool render branches; the `FileHarness` base earns itself at
-  eight config harnesses, not two plugin targets. Extract a base when a genuinely
+  the file-based config harnesses, not two plugin targets. Extract a base when a genuinely
   divergent third target exists.
 
 The seam for a third concern (another "one source → N tools" standard): a new

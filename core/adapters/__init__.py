@@ -3,7 +3,7 @@
 Each adapter declares, via `targets()`, *what it manages* in one harness's native files
 (instructions, skills, MCP, enforcement, memory recall). The reconciler interprets those
 targets for every verb. `memory_stores()` says where the harness keeps its own notes, so
-the other harnesses can be told about them (core/memory). Adding a 5th harness = a new
+the other harnesses can be told about them (core/memory). Adding a harness = a new
 module + one line in ADAPTERS; no existing adapter or the reconciler changes
 (Open/Closed). `capabilities()` lets the reconciler degrade gracefully when a harness
 lacks a surface (e.g. VS Code has no MCP/skills).
@@ -20,7 +20,8 @@ MEMORY_HOOK = "memory-recall.sh"
 
 
 def session_start_context(text: str) -> str:
-    """The SessionStart hook reply Claude Code and VS Code read context from."""
+    """The SessionStart hook reply Claude Code, VS Code, Codex and Gemini CLI read
+    context from."""
     return json.dumps({"hookSpecificOutput": {"hookEventName": "SessionStart",
                                               "additionalContext": text}})
 
@@ -85,10 +86,22 @@ class Adapter:
         owned = [((k,), v) for k, v in ov.items() if k != "hooks"]
         return owned, ov.get("hooks", {})
 
-    def _skill_links(self, ctx: Ctx, skills_dir):
+    def _skill_links(self, ctx: Ctx, skills_dir, visible_only: bool = False):
+        """One link per sourced skill. `visible_only`: for a harness with no setting
+        that hides a skill, a hidden tier is applied by not linking it."""
         from ..targets import Link
+        from ..util import HIDDEN_TIERS
+        tiers = ctx.tiers_for(self.name)
         return [Link(skills_dir / name, p, f"skill:{name}")
-                for name, p in ctx.skill_paths.items() if p]
+                for name, p in ctx.skill_paths.items()
+                if p and not (visible_only and tiers.get(name) in HIDDEN_TIERS)]
+
+    def _project_agents_md(self, ctx: Ctx):
+        """The repo-root AGENTS.md (the open standard). Shared base text only — several
+        adapters own this one file, so no per-harness variants here (they'd fight over
+        the content)."""
+        from ..targets import File
+        return File(ctx.root / "AGENTS.md", self._shared_text(ctx), "instructions")
 
 
 class FileHarness(Adapter):
@@ -129,21 +142,20 @@ class FileHarness(Adapter):
         return Merge(path, owned=[((self.mcp_key,), servers)], hooks=[], label="mcp")
 
     def project_targets(self, ctx: Ctx) -> list:
-        # All FileHarness tools read a repo-root AGENTS.md (the open standard). Shared
-        # base text only — several adapters may own this one file, so no per-harness
-        # variants here (they'd fight over the content).
-        from ..targets import File
-        return [File(ctx.root / "AGENTS.md", self._shared_text(ctx), "instructions")]
+        # All FileHarness tools read a repo-root AGENTS.md.
+        return [self._project_agents_md(ctx)]
 
 
 from .claude import Claude          # noqa: E402
 from .cline import Cline            # noqa: E402
+from .codex import Codex            # noqa: E402
 from .copilot import Copilot        # noqa: E402
 from .cursor import Cursor          # noqa: E402
+from .gemini import Gemini          # noqa: E402
 from .opencode import OpenCode      # noqa: E402
 from .vscode import VSCode          # noqa: E402
 from .windsurf import Windsurf      # noqa: E402
 from .zed import Zed                # noqa: E402
 
 ADAPTERS = {a.name: a for a in (Claude(), Copilot(), OpenCode(), VSCode(),
-                                Cursor(), Windsurf(), Zed(), Cline())}
+                                Cursor(), Windsurf(), Zed(), Cline(), Codex(), Gemini())}

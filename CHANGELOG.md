@@ -6,11 +6,19 @@ All notable changes to this project are documented here. Format follows
 ## [Unreleased]
 
 ### Added
+- **Codex CLI and Gemini CLI adapters.** Codex: `~/.codex/AGENTS.md`, the determinism
+  and memory hooks in `hooks.json`, MCP servers through `codex mcp add`, skills linked
+  into `~/.codex/skills/`. Gemini: `~/.gemini/AGENTS.md` beside the `GEMINI.md` Gemini
+  writes to, and `context.fileName`, `mcpServers`, `skills.disabled` and the hooks in
+  `settings.json`. Both take part in cross-harness memory in both directions: Codex's
+  generated memories and Gemini's `GEMINI.md` and project memory directory are read for
+  the others, and a SessionStart hook tells each what the others remember. `init`
+  detects both.
 - **Cross-harness memory** (`core/memory/`): a starting session is told what the other
   harnesses remember about the current project. Each adapter declares where its harness
   keeps notes (Claude Code's per-repository memory directory, VS Code's memory-tool
   files, Cline's `memory-bank/`); a session-start hook (Claude Code, Copilot CLI, VS
-  Code), a plugin (OpenCode) or a paragraph in the instructions (Windsurf, Zed, Cline)
+  Code, Codex CLI, Gemini CLI), a plugin (OpenCode) or a paragraph in the instructions (Windsurf, Zed, Cline)
   hands over a digest of the others' notes: an index with the harness, the date and the
   directory holding the full notes, capped at 8,000 characters. No store is written to
   or moved. `agentsync memory [--for HARNESS] [--cwd DIR]` prints the digest;

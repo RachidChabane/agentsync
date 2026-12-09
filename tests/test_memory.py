@@ -120,6 +120,33 @@ def reading():
         assert [s.path for s in in_tree] == [tree / "memory-bank"], \
             "a worktree's own bank comes before the main checkout's"
 
+        codex = home / ".codex" / "memories"
+        codex.mkdir(parents=True)
+        (codex / "memory_summary.md").write_text("- User ships on Thursdays.\n")
+        (codex / "MEMORY.md").write_text("# Memory\n\nLong form.\n")
+        newer = home / ".codex" / "memories_v2"
+        newer.mkdir()
+        (newer / "memory_summary.md").write_text("- User ships on Thursdays.\n")
+        os.utime(newer / "memory_summary.md", (1, 1))
+        assert [s.path for s in ADAPTERS["codex"].memory_stores(home, [])] == [codex], \
+            "two Codex directories hold the same notes: only the one updated last is read"
+        os.utime(codex / "memory_summary.md", (0, 0))
+        os.utime(codex / "MEMORY.md", (0, 0))
+        assert [s.path for s in ADAPTERS["codex"].memory_stores(home, [])] == [newer]
+        gem = home / ".gemini"
+        (gem / "tmp" / "shop-api" / "memory").mkdir(parents=True)
+        (gem / "projects.json").write_text(json.dumps({"projects": {str(repo): "shop-api", "/elsewhere": "other"}}))
+        (gem / "tmp" / "shop-api" / "memory" / "MEMORY.md").write_text("- [CI](ci.md) — runs on push\n")
+        (gem / "GEMINI.md").write_text("## Gemini Added Memories\n- Prefers concise answers.\n")
+        found = ADAPTERS["codex"].memory_stores(home, memory.project_roots(sub))
+        assert [(s.scope, s.entries()) for s in found] == [(USER_SCOPE, ["- User ships on Thursdays."])]
+        found = ADAPTERS["gemini"].memory_stores(home, memory.project_roots(sub))
+        assert [(s.scope, s.path) for s in found] == [
+            (USER_SCOPE, gem / "GEMINI.md"), (PROJECT_SCOPE, gem / "tmp" / "shop-api" / "memory")]
+        told = memory.recall("claude", home, sub)
+        assert f"File: {gem / 'GEMINI.md'}" in told and "- Prefers concise answers." in told
+        assert "- [CI](ci.md) — runs on push" in told and "- User ships on Thursdays." in told
+
         for cloud_or_none in ("copilot", "opencode", "cursor", "windsurf", "zed"):
             assert ADAPTERS[cloud_or_none].memory_stores(home, memory.project_roots(repo)) == []
 
@@ -137,7 +164,7 @@ def reading():
         own = memory.recall("claude", home, repo)
         assert "## claude:" not in own and "## vscode:" in own, "a reader is not told its own notes"
         everything = memory.recall("", home, repo)
-        assert all(f"## {h}:" in everything for h in ("claude", "vscode", "cline"))
+        assert all(f"## {h}:" in everything for h in ("claude", "vscode", "cline", "codex", "gemini"))
 
         assert agentsync.main(["memory", "--for", "opencode", "--cwd", str(sub), "--root", str(home)]) == 0
 
@@ -201,6 +228,10 @@ def hook_script():
         assert out.returncode == 0, out.stderr
         reply = json.loads(out.stdout)["hookSpecificOutput"]
         assert reply["hookEventName"] == "SessionStart" and "port 6543" in reply["additionalContext"]
+
+        for same_shape in ("codex", "gemini"):
+            reply = json.loads(run_hook(same_shape, home, event, tmp).stdout)["hookSpecificOutput"]
+            assert reply["hookEventName"] == "SessionStart" and "port 6543" in reply["additionalContext"]
 
         out = run_hook("copilot", home, event, tmp)
         assert "port 6543" in json.loads(out.stdout)["additionalContext"], \
@@ -287,6 +318,9 @@ def wiring():
         assert len(hooked(copilot, "sessionStart")) == 1 and f"{MEMORY_HOOK}\\\" copilot" in hooked(copilot, "sessionStart")[0]
         assert len(hooked(vscode, "SessionStart")) == 1 and f"{MEMORY_HOOK}\\\" vscode" in hooked(vscode, "SessionStart")[0]
         assert os.readlink(plugin) == str(PLUGIN)
+        codex, gemini = root / ".codex/hooks.json", root / ".gemini/settings.json"
+        assert len(hooked(codex, "SessionStart")) == 1 and f"{MEMORY_HOOK}\\\" codex" in hooked(codex, "SessionStart")[0]
+        assert len(hooked(gemini, "SessionStart")) == 1 and f"{MEMORY_HOOK}\\\" gemini" in hooked(gemini, "SessionStart")[0]
         for harness, path in pointed.items():
             assert path.read_text().endswith(memory.pointer(harness)), f"{harness}: no pointer"
             assert f"agentsync memory --for {harness}" in path.read_text()
@@ -301,7 +335,8 @@ def wiring():
         assert agentsync.main(["verify", *common]) == 1, "pending release not reported as drift"
         assert agentsync.main(["apply", *common]) == 0
         assert not (hooked(claude, "SessionStart") or hooked(copilot, "sessionStart")
-                    or hooked(vscode, "SessionStart"))
+                    or hooked(vscode, "SessionStart") or hooked(codex, "SessionStart")
+                    or hooked(gemini, "SessionStart"))
         assert not plugin.is_symlink() and not plugin.exists()
         for harness, path in pointed.items():
             assert path.read_text() == "# Global\nbe deterministic\n", f"{harness}: pointer left behind"

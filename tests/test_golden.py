@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Golden snapshot of the reconciler's observable output: apply a fixed fixture config
-for all 8 harnesses (user scope) plus a project-scope repo, then compare every rendered
+for every harness (user scope) plus a project-scope repo, then compare every rendered
 file and symlink target byte-for-byte against tests/golden/apply.json.
 
 This is the refactor guard: any change to what config-sync writes — intended or not —
@@ -33,7 +33,8 @@ FIXTURE_MCP = {"servers": {
                "auth": {"header": "x-key", "headersHelper": "~/.config/x/h.sh", "env": "X_KEY"},
                "opencode": {"enabled": False}},
 }}
-ALL = ["claude", "copilot", "opencode", "vscode", "cursor", "windsurf", "zed", "cline"]
+ALL = ["claude", "copilot", "opencode", "vscode", "cursor", "windsurf", "zed", "cline",
+       "codex", "gemini"]
 
 
 def write_config(cfg: Path):

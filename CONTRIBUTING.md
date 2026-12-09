@@ -48,7 +48,8 @@ the same command on every PR.
 These are wanted but deliberately not built until there's real demand — pick one up:
 
 - **More harnesses** via the `add-harness` skill (Cursor, Windsurf, Zed and Cline
-  shipped on the `FileHarness` base; most new tools are ~10 lines).
+  shipped on the `FileHarness` base; most new tools are ~10 lines. Codex CLI and Gemini
+  CLI, which have hooks and skills, subclass `Adapter`).
 - **Homebrew tap** — needs a tagged release plus a separate tap repo; `pipx install`
   (see `pyproject.toml`) covers no-clone installs meanwhile.
 
@@ -62,6 +63,10 @@ These are wanted but deliberately not built until there's real demand — pick o
   (`~/.aider.conf.yml`), which a stdlib-only engine can't merge safely.
 - **OpenCode has no rtk integration** — `rtk hook` has no OpenCode processor, so the
   token-killer proxy can't auto-run there. Not fixable from agentsync.
+- **Codex's `config.toml` is not rendered** — a stdlib-only engine cannot merge TOML.
+  MCP servers go through `codex mcp add`, which takes no request header, so a server
+  with `auth` is left out for Codex; `overrides.json` accepts only `hooks` for it. A
+  hook agentsync installs runs once the user has trusted it in Codex's `/hooks`.
 - **Some memory cannot be read.** Copilot Memory is stored by GitHub and Windsurf's
   generated memories have no documented format, so those harnesses are told what the
   others remember but contribute nothing. A harness without session hooks (Windsurf,
@@ -69,7 +74,9 @@ These are wanted but deliberately not built until there's real demand — pick o
   no user-scope file to carry even that. Claude Code's notes are read from their
   default place: a store moved with `autoMemoryDirectory`, `CLAUDE_CONFIG_DIR` or
   `CLAUDE_CODE_PROJECT_DIR_NAME` is not found. VS Code's workspace notes are matched
-  for a single-folder workspace, not a multi-root one.
+  for a single-folder workspace, not a multi-root one. Codex's memories are one store
+  for every project and exist only when its `memories` feature is on; they are read
+  from `~/.codex`, not from another `CODEX_HOME`.
 - **The determinism gate is advisory for agents.** It blocks an agent's `git commit` when
   `verify` fails, but a human's manual commit is not gated (by design — see
   `ARCHITECTURE.md`).

@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
-# PreToolUse commit gate (Claude Code / VS Code Copilot / Copilot CLI). Before an agent
+# PreToolUse commit gate (Claude Code / VS Code Copilot / Copilot CLI / Codex / Gemini
+# CLI). Before an agent
 # runs `git commit`, run the repo's fast `verify` verb through whatever task runner the
 # repo uses, and BLOCK (exit 2) only on a clean verify failure.
 #
 # Fails OPEN (exit 0) on everything else — no runner, no `verify` verb, timeout, own
 # breakage — so it can never wedge a repo. Reads the command from either stdin schema:
-# Claude/VS Code `.tool_input.command`, or Copilot CLI `.toolArgs` (a JSON-encoded
+# Claude/VS Code/Codex/Gemini `.tool_input.command`, or Copilot CLI `.toolArgs` (a JSON-encoded
 # string) -> `.command`. Only ever exits 0 or 2 (correct on fail-closed harnesses too).
 # Do NOT wrap in `|| true`: that swallows exit 2.
 set +e

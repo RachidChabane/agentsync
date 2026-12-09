@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SessionStart hook (Claude Code / VS Code Copilot). Surfaces the determinism protocol
+# SessionStart hook (Claude Code / VS Code Copilot / Codex / Gemini CLI). Surfaces the determinism protocol
 # per repo: lists the repo's tasks if it has a front door, else nudges to scaffold.
 #
 # Emits {"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":...}}
