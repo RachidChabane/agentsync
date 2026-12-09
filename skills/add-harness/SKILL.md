@@ -31,7 +31,8 @@ Find and confirm, from the harness's own documentation:
   If it can't enforce at all, leave `enforcement` out of `capabilities()`.
 - **Memory** — does it keep notes about a project between sessions? Where on disk, in
   what format, keyed to the project how? (A cloud store or an undocumented format means
-  no store.) Can a hook add context when a session starts, and what must it print?
+  no store.) Can a hook add context when a session starts, and at each prompt, and what must it
+  print?
 
 ## 4. Fill the adapter
 Implement `capabilities()` (honestly — only what the harness actually supports) and
@@ -43,6 +44,8 @@ For memory, return the harness's note directories from `memory_stores()` as
 `core.memory.NoteStore` values, point its session-start hook at
 `self._memory_hook_command(ctx)` when `ctx.memory` is on, and make `memory_reply()`
 return what that hook must print (`claude.py` and `copilot.py` show the two shapes).
+When a hook on the harness's per-prompt event can add context too, set
+`memory_update_event` to that event and build both hooks with `self._memory_hooks(ctx)`.
 
 ## 5. Detection + test + verify
 - Add a detection line for it in `init.sh`.

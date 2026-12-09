@@ -6,6 +6,11 @@ All notable changes to this project are documented here. Format follows
 ## [Unreleased]
 
 ### Added
+- **Memory updates while a session is open.** Harnesses running side by side on one
+  project: at each prompt (Claude Code and Codex `UserPromptSubmit`, Gemini CLI
+  `BeforeAgent`) a session is told the notes the others added or rewrote since it was
+  last told, once, and nothing when there are none. What each session was told is
+  recorded under `~/.cache/agentsync/memory-sessions/`.
 - **Codex CLI and Gemini CLI adapters.** Codex: `~/.codex/AGENTS.md`, the determinism
   and memory hooks in `hooks.json`, MCP servers through `codex mcp add`, skills linked
   into `~/.codex/skills/`. Gemini: `~/.gemini/AGENTS.md` beside the `GEMINI.md` Gemini

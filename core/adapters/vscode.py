@@ -18,7 +18,7 @@ from __future__ import annotations
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
-from . import Adapter, session_start_context
+from . import Adapter, hook_context
 from ..memory import PROJECT_SCOPE, USER_SCOPE, NoteStore
 from ..targets import Json, Merge
 from ..util import Ctx, load_json_source, vscode_user_dir
@@ -55,8 +55,8 @@ class VSCode(Adapter):
                                         meta.parent / MEMORY_DIR / WORKSPACE_MEMORY_SUBDIR))
         return stores
 
-    def memory_reply(self, text: str) -> str:
-        return session_start_context(text)
+    def memory_reply(self, text: str, event: str = "") -> str:
+        return hook_context(text, event)
 
     def project_targets(self, ctx: Ctx) -> list:
         # Project MCP only (.vscode/mcp.json, top-level key `servers` — VS Code's own

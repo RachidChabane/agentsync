@@ -28,7 +28,7 @@ class Copilot(Adapter):
     def capabilities(self) -> set:
         return {"instructions", "skills", "mcp", "enforcement", "memory", "project"}
 
-    def memory_reply(self, text: str) -> str:
+    def memory_reply(self, text: str, event: str = "") -> str:
         return json.dumps({"additionalContext": text})
 
     def project_targets(self, ctx: Ctx) -> list:

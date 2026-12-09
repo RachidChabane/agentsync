@@ -29,7 +29,8 @@ the same command on every PR.
   `targets()`), register it in `core/adapters/__init__.py`, add detection in `init.sh`,
   and an assertion in `tests/test_apply.py`. If the harness keeps notes on disk,
   return them from `memory_stores()`; if it can inject context at session start, wire
-  `core/memory/memory-recall.sh` and implement `memory_reply()`. `core/adapters/claude.py` (full) and
+  `core/memory/memory-recall.sh` and implement `memory_reply()`; if a hook on its
+  per-prompt event can too, name that event in `memory_update_event`. `core/adapters/claude.py` (full) and
   `vscode.py` (instructions-only + its own hooks file) are the two ends to copy from —
   and if the tool is just "one instructions file + one MCP JSON", subclass `FileHarness`
   instead (`windsurf.py` is the model: paths + an MCP entry renderer).
@@ -67,6 +68,11 @@ These are wanted but deliberately not built until there's real demand — pick o
   MCP servers go through `codex mcp add`, which takes no request header, so a server
   with `auth` is left out for Codex; `overrides.json` accepts only `hooks` for it. A
   hook agentsync installs runs once the user has trusted it in Codex's `/hooks`.
+- **An open session hears of new notes only where a per-prompt hook can add context**:
+  Claude Code, Codex and Gemini CLI (OpenCode's plugin rebuilds the digest every five
+  minutes). Copilot CLI drops what such a hook prints, and the harnesses without hooks
+  have none, so those sessions see new notes when they next start. Gemini CLI keeps
+  what its BeforeAgent hook adds for that turn only.
 - **Some memory cannot be read.** Copilot Memory is stored by GitHub and Windsurf's
   generated memories have no documented format, so those harnesses are told what the
   others remember but contribute nothing. A harness without session hooks (Windsurf,

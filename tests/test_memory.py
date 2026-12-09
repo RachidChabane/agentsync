@@ -8,6 +8,9 @@
 - the digest: an index with provenance, the reader's own store left out, the most
   recently updated store first, a fixed size budget shared between stores, and nothing
   at all when there is no note;
+- updates: a session already open is told, at its next prompt, the entries the others
+  added and the notes they rewrote since, once each, whatever the budget, the project
+  it moves to or the state of its record;
 - delivery: the hook script prints each harness's own reply shape and never fails a
   session; the OpenCode plugin adds the digest to the system prompt through both
   plugin APIs; `apply` wires hook, plugin or instructions pointer per harness,
@@ -17,9 +20,11 @@ Sandbox dirs only; never touches $HOME. Plain asserts. Run from repo root.
 """
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
@@ -251,6 +256,109 @@ def hook_script():
             assert (out.returncode, out.stdout) == (0, ""), (harness, stdin, out)
 
 
+def updates_while_open():
+    """Two harnesses open on one project: a session is told at its next prompt what
+    the other noted meanwhile, once, and nothing when nothing changed."""
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp).resolve()
+        home, repo = tmp / "home", make_repo(tmp / "shop")
+        store = claude_notes(home, repo)
+
+        def fire(harness, name, session="s1"):
+            event = json.dumps({"cwd": str(repo), "hook_event_name": name, "session_id": session})
+            out = run_hook(harness, home, event, tmp)
+            assert out.returncode == 0, out.stderr
+            return json.loads(out.stdout)["hookSpecificOutput"] if out.stdout else None
+
+        assert fire("codex", "UserPromptSubmit") is None, "a session never told anything is not sent an update"
+        assert "port 6543" in fire("codex", "SessionStart")["additionalContext"]
+        assert fire("codex", "UserPromptSubmit") is None, "nothing changed: nothing said"
+
+        (store / "deploy.md").write_text("Deploys freeze on Fridays.\n")
+        with (store / "MEMORY.md").open("a") as index:
+            index.write("- [Deploy freeze](deploy.md) — no deploy on Fridays\n")
+        update = fire("codex", "UserPromptSubmit")
+        assert update["hookEventName"] == "UserPromptSubmit"
+        assert "no deploy on Fridays" in update["additionalContext"]
+        assert "port 6543" not in update["additionalContext"], "only what is new is said again"
+        assert f"Directory: {store}" in update["additionalContext"]
+        assert fire("codex", "UserPromptSubmit") is None, "an update is said once"
+
+        (store / "project_staging_db.md").write_text("Port 7000 since the migration.\n")
+        os.utime(store / "project_staging_db.md", (time.time() + 60, time.time() + 60))
+        rewritten = fire("codex", "UserPromptSubmit")["additionalContext"]
+        assert "project_staging_db.md" in rewritten and "Deploy freeze" not in rewritten, \
+            "a note rewritten under an unchanged index line is named again"
+
+        assert fire("gemini", "BeforeAgent", "g1") is None
+        fire("gemini", "SessionStart", "g1")
+        (store / "MEMORY.md").write_text((store / "MEMORY.md").read_text() + "- [Owner](owner.md) — Dana\n")
+        os.utime(store / "MEMORY.md", (time.time() + 120, time.time() + 120))
+        said = fire("gemini", "BeforeAgent", "g1")
+        assert said["hookEventName"] == "BeforeAgent" and "Dana" in said["additionalContext"]
+        assert "Dana" in fire("codex", "UserPromptSubmit")["additionalContext"], "each session has its own record"
+        fire("claude", "SessionStart", "c1")
+        with (store / "MEMORY.md").open("a") as index:
+            index.write("- [Own](own.md) — written by Claude itself\n")
+        assert fire("claude", "UserPromptSubmit", "c1") is None, "its own notes are never told back"
+
+        # A second note file whose name ends like another's must not drag that one along.
+        (store / "db.md").write_text("Unrelated.\n")
+        assert fire("codex", "UserPromptSubmit") is not None     # the Own entry, told once
+        (store / "db.md").write_text("Unrelated, rewritten.\n")
+        os.utime(store / "db.md", (time.time() + 300, time.time() + 300))
+        assert fire("codex", "UserPromptSubmit") is None, "db.md is not project_staging_db.md"
+
+        # A note rewritten while another file of the store is dated in the future.
+        os.utime(store / "MEMORY.md", (time.time() + 3600, time.time() + 3600))
+        fire("codex", "UserPromptSubmit")
+        (store / "deploy.md").write_text("Deploys freeze on Fridays and Mondays.\n")
+        assert "Deploy freeze" in fire("codex", "UserPromptSubmit")["additionalContext"]
+
+        # Another project seen mid-session is told once, and coming back says nothing.
+        other = make_repo(tmp / "other")
+        (other / "memory-bank").mkdir()
+        (other / "memory-bank" / "brief.md").write_text("A billing service.\n")
+        def at(where):
+            event = json.dumps({"cwd": str(where), "hook_event_name": "UserPromptSubmit", "session_id": "s1"})
+            return run_hook("codex", home, event, tmp).stdout
+        assert "A billing service." in at(other)
+        assert (at(repo), at(other), at(repo)) == ("", "", ""), "moving between projects repeats nothing"
+
+        # More new entries than one update holds: the rest follows, none is lost.
+        with (store / "MEMORY.md").open("a") as index:
+            for n in range(60):
+                index.write(f"- [Fact {n}](fact_{n}.md) — {'x' * 80} {n}\n")
+        told_facts = set()
+        for _ in range(8):
+            reply = fire("codex", "UserPromptSubmit")
+            if reply is None:
+                break
+            assert len(reply["additionalContext"]) <= memory.UPDATE_MAX_CHARS
+            told_facts |= set(re.findall(r"\[Fact (\d+)\]", reply["additionalContext"]))
+        assert len(told_facts) == 60 and fire("codex", "UserPromptSubmit") is None
+
+        # The record is bookkeeping: unreadable or unwritable, the session still gets its digest.
+        records = home / ".cache" / "agentsync" / "memory-sessions"
+        (records / "codex-s1.json").write_text("{not json")
+        assert fire("codex", "UserPromptSubmit") is None
+        with (store / "MEMORY.md").open("a") as index:
+            index.write("- [After repair](after.md) — told again\n")
+        assert "After repair" in fire("codex", "UserPromptSubmit")["additionalContext"], \
+            "a broken record is replaced, not left to silence the session"
+        records.chmod(0o500)
+        try:
+            assert "port 6543" in fire("codex", "SessionStart", "locked")["additionalContext"]
+        finally:
+            records.chmod(0o700)
+
+        stale = records / "codex-old.json"
+        stale.write_text("{}")
+        os.utime(stale, (0, 0))
+        fire("codex", "SessionStart", "s2")
+        assert not stale.exists() and (records / "codex-s1.json").exists(), "old session records are dropped"
+
+
 PLUGIN_DRIVER = """
 const plugin = (await import(process.argv[1])).default
 const directory = process.argv[2]
@@ -321,6 +429,8 @@ def wiring():
         codex, gemini = root / ".codex/hooks.json", root / ".gemini/settings.json"
         assert len(hooked(codex, "SessionStart")) == 1 and f"{MEMORY_HOOK}\\\" codex" in hooked(codex, "SessionStart")[0]
         assert len(hooked(gemini, "SessionStart")) == 1 and f"{MEMORY_HOOK}\\\" gemini" in hooked(gemini, "SessionStart")[0]
+        for path, event in ((claude, "UserPromptSubmit"), (codex, "UserPromptSubmit"), (gemini, "BeforeAgent")):
+            assert len(hooked(path, event)) == 1, f"{path.name}: no memory hook on {event}"
         for harness, path in pointed.items():
             assert path.read_text().endswith(memory.pointer(harness)), f"{harness}: no pointer"
             assert f"agentsync memory --for {harness}" in path.read_text()
@@ -329,6 +439,8 @@ def wiring():
         assert agentsync.main(["verify", *common]) == 0, "verify dirty right after apply"
         assert agentsync.main(["apply", *common]) == 0
         assert len(hooked(claude, "SessionStart")) == 1, "re-apply duplicated the hook"
+        assert [len(hooked(p, e)) for p, e in ((claude, "UserPromptSubmit"), (codex, "UserPromptSubmit"),
+                                               (gemini, "BeforeAgent"))] == [1, 1, 1], "re-apply duplicated a hook"
 
         # Opt out: everything memory put in place is released, and verify sees it pending.
         write_cfg(cfg, enforcement=False, memory=False)
@@ -336,7 +448,8 @@ def wiring():
         assert agentsync.main(["apply", *common]) == 0
         assert not (hooked(claude, "SessionStart") or hooked(copilot, "sessionStart")
                     or hooked(vscode, "SessionStart") or hooked(codex, "SessionStart")
-                    or hooked(gemini, "SessionStart"))
+                    or hooked(gemini, "SessionStart") or hooked(claude, "UserPromptSubmit")
+                    or hooked(codex, "UserPromptSubmit") or hooked(gemini, "BeforeAgent"))
         assert not plugin.is_symlink() and not plugin.exists()
         for harness, path in pointed.items():
             assert path.read_text() == "# Global\nbe deterministic\n", f"{harness}: pointer left behind"
@@ -347,6 +460,8 @@ def wiring():
         assert agentsync.main(["apply", *common]) == 0 and hooked(claude, "SessionStart")
         assert agentsync.main(["uninstall", *common]) == 0
         assert not hooked(claude, "SessionStart") and not plugin.exists()
+        assert not (hooked(claude, "UserPromptSubmit") or hooked(codex, "UserPromptSubmit")
+                    or hooked(gemini, "BeforeAgent")), "uninstall left a per-prompt memory hook"
 
         # Project scope renders files a team commits: no machine-local memory wiring.
         (proj / ".agentsync").mkdir(parents=True)
@@ -361,6 +476,7 @@ def main():
     reading()
     digest_budget()
     hook_script()
+    updates_while_open()
     opencode_plugin()
     wiring()
     print("test_memory: PASS")

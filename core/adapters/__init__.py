@@ -19,19 +19,25 @@ from ..util import Ctx
 MEMORY_HOOK = "memory-recall.sh"
 
 
-def session_start_context(text: str) -> str:
-    """The SessionStart hook reply Claude Code, VS Code, Codex and Gemini CLI read
-    context from."""
-    return json.dumps({"hookSpecificOutput": {"hookEventName": "SessionStart",
+SESSION_START = "SessionStart"
+
+
+def hook_context(text: str, event: str = "") -> str:
+    """The hook reply Claude Code, VS Code, Codex and Gemini CLI read context from, for
+    the event that fired (the session's start when the harness names none)."""
+    return json.dumps({"hookSpecificOutput": {"hookEventName": event or SESSION_START,
                                               "additionalContext": text}})
 
 
 class Adapter:
     name = ""
+    # The event this harness fires at each prompt, when a hook on it can add context:
+    # the memory hook then also tells an open session what the others have just noted.
+    memory_update_event = ""
 
     def capabilities(self) -> set:
         """Subset of {"instructions", "skills", "mcp", "enforcement", "memory", "project"}.
-        "memory": a starting session is handed the other harnesses' notes."""
+        "memory": a session is handed the other harnesses' notes."""
         return set()
 
     def memory_stores(self, home: Path, roots: list) -> list:
@@ -40,13 +46,21 @@ class Adapter:
         none, or keeps them where a file read cannot reach."""
         return []
 
-    def memory_reply(self, text: str) -> str:
-        """`text` as this harness's session-start hook must print it to put it in the
+    def memory_reply(self, text: str, event: str = "") -> str:
+        """`text` as this harness's hook on `event` must print it to put it in the
         session's context."""
         return text
 
     def _memory_hook_command(self, ctx: Ctx) -> str:
         return f'"{ctx.memory_dir / MEMORY_HOOK}" {self.name}'
+
+    def _memory_hooks(self, ctx: Ctx, options: dict | None = None) -> list:
+        """The memory hook on the session's start and on `memory_update_event`, for a
+        harness whose hooks are matcher groups; none when memory is off."""
+        from ..targets import HookSpec
+        events = [SESSION_START, self.memory_update_event] if ctx.memory else []
+        return [HookSpec(event, f"{self._memory_hook_command(ctx)} || true", MEMORY_HOOK,
+                         options=options) for event in events if event]
 
     def targets(self, ctx: Ctx) -> list:
         raise NotImplementedError

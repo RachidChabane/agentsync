@@ -10,7 +10,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from . import MEMORY_HOOK, Adapter, session_start_context
+from . import Adapter, hook_context
 from ..memory import PROJECT_SCOPE, NoteStore
 from ..targets import CliMcp, File, HookSpec, Json, Merge
 from ..util import Ctx, dump
@@ -33,6 +33,7 @@ def mcp_entry(s: dict) -> dict:
 
 class Claude(Adapter):
     name = "claude"
+    memory_update_event = "UserPromptSubmit"
 
     def capabilities(self) -> set:
         return {"instructions", "skills", "mcp", "enforcement", "memory", "project"}
@@ -41,8 +42,8 @@ class Claude(Adapter):
         dirs = (home / ".claude" / "projects" / project_slug(r) / "memory" for r in roots)
         return [NoteStore(self.name, PROJECT_SCOPE, d, MEMORY_INDEX) for d in dirs if d.is_dir()]
 
-    def memory_reply(self, text: str) -> str:
-        return session_start_context(text)
+    def memory_reply(self, text: str, event: str = "") -> str:
+        return hook_context(text, event)
 
     def project_targets(self, ctx: Ctx) -> list:
         # Committed, team-shared: CLAUDE.md + .mcp.json (Claude's project-MCP standard).
@@ -72,9 +73,7 @@ class Claude(Adapter):
         hooks = [HookSpec("SessionStart", f'"{nudge}" || true', "session-nudge.sh"),
                  HookSpec("PreToolUse", f'"{guard}"', "guard-commit.sh", matcher="Bash")] \
             if ctx.enforcement else []
-        if ctx.memory:
-            hooks.append(HookSpec("SessionStart", f"{self._memory_hook_command(ctx)} || true",
-                                  MEMORY_HOOK))
+        hooks += self._memory_hooks(ctx)
         return [
             self._instructions(ctx, base / "CLAUDE.md"),
             Json(base / "mcp-servers.json", servers, "mcp"),

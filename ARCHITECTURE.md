@@ -105,15 +105,17 @@ impossible for a store that lives in a vendor's cloud. Converting notes from one
 into the others makes agentsync a second author of files it does not own, with loops and
 duplicates to arbitrate between N tools. A memory server (MCP) only helps when the
 model decides to call it, and costs a running process and a tool description in every
-session. What `core/memory` does instead is read-only and stateless: at session start,
-tell the starting harness what the others hold for this project.
+session. What `core/memory` does instead never writes to a store: at session start, tell
+the starting harness what the others hold for this project, and at each prompt, what
+they have noted since.
 
 - **Where notes live is harness knowledge**, so it sits in the adapters:
   `memory_stores(home, roots)` returns the markdown notes a harness keeps for a project,
   a directory of note files or a single file. A harness whose memory is not a readable file (Copilot's cloud memory,
   Windsurf's undocumented format) returns nothing, like any other missing surface.
 - **How a harness is told is harness knowledge too**: the adapter wires a session-start
-  hook (or a plugin) and `memory_reply()` wraps the text in that harness's hook
+  hook (or a plugin), names its per-prompt event in `memory_update_event` when a hook
+  there can add context, and `memory_reply()` wraps the text in that harness's hook
   dialect. One script, `memory-recall.sh <harness>`, serves every hook harness.
 - **What is said is neutral**: one digest, built by `core/memory` from `NoteStore`
   values, the reader's own store left out. It is an index with provenance — entry
@@ -127,9 +129,18 @@ tell the starting harness what the others hold for this project.
   and differs per project, so nothing is rendered ahead: `apply` installs only the
   hook, and the hook reads the stores when the session starts. A harness without hooks
   gets the same command named in its instructions, the one probabilistic path.
+- **Parallel sessions are told what is new, once.** Harnesses work on one project side
+  by side, so a digest read only at the start goes stale while the session is open. On
+  the per-prompt event the hook compares the stores with what this session was told
+  and hands over only the entries added since and the notes rewritten since; with
+  nothing new it prints nothing, so an idle store costs no context. What a session was
+  told is a small record per session under `~/.cache/agentsync/memory-sessions/`,
+  dropped after thirty days: the only state this concern keeps, and none of it in a
+  harness's store.
 
-The hook reads no config and fails open: an unreadable store or an unknown event prints
-nothing and the session starts as it would without agentsync.
+The hook reads no config and fails open: an unreadable store prints nothing, a session
+record that cannot be read or written costs only the updates, and the session goes on
+as it would without agentsync.
 
 ## The determinism protocol as the reference plugin
 

@@ -87,7 +87,8 @@ def releases_what_the_config_drops():
         assert run(["apply", *common])[0] == 0
         cs = json.loads(cs_path.read_text())
         assert "effortLevel" not in cs, "dropped owned key survived"
-        assert hook_commands(cs, "UserPromptSubmit") == ["status-reporter --event prompt"], \
+        prompt_hooks = [c for c in hook_commands(cs, "UserPromptSubmit") if "memory-recall.sh" not in c]
+        assert prompt_hooks == ["status-reporter --event prompt"], \
             "dropped hook survived, or a foreign hook was removed"
         assert cs["theme"] == "dark", "unrelated user key lost"
         vs = json.loads((vscode_user_dir(root) / "settings.json").read_text())

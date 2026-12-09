@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from . import MEMORY_HOOK, Adapter, session_start_context
+from . import Adapter, hook_context
 from ..memory import PROJECT_SCOPE, USER_SCOPE, NoteStore
 from ..targets import HookSpec, Merge
 from ..util import Ctx, HIDDEN_TIERS, load_json_source
@@ -51,6 +51,7 @@ def _project_ids(home: Path, roots: list) -> list:
 
 class Gemini(Adapter):
     name = "gemini"
+    memory_update_event = "BeforeAgent"
 
     def capabilities(self) -> set:
         return {"instructions", "skills", "mcp", "enforcement", "memory", "project"}
@@ -61,8 +62,8 @@ class Gemini(Adapter):
             NoteStore(self.name, PROJECT_SCOPE, base / "tmp" / pid / "memory", MEMORY_INDEX)
             for pid in _project_ids(home, roots)]
 
-    def memory_reply(self, text: str) -> str:
-        return session_start_context(text)
+    def memory_reply(self, text: str, event: str = "") -> str:
+        return hook_context(text, event)
 
     def _servers(self, ctx: Ctx) -> dict:
         return {n: mcp_entry(s) for n, s in ctx.servers.items()}
@@ -84,9 +85,7 @@ class Gemini(Adapter):
                  HookSpec("BeforeTool", f'"{guard}"', "guard-commit.sh", matcher=SHELL_TOOL,
                           options={"timeout": GATE_TIMEOUT_MS})] \
             if ctx.enforcement else []
-        if ctx.memory:
-            hooks.append(HookSpec("SessionStart", f"{self._memory_hook_command(ctx)} || true",
-                                  MEMORY_HOOK))
+        hooks += self._memory_hooks(ctx)
         return [
             self._instructions(ctx, base / INSTRUCTIONS_FILE),
             Merge(base / "settings.json",

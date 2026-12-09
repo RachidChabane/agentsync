@@ -18,7 +18,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from . import MEMORY_HOOK, Adapter, session_start_context
+from . import Adapter, hook_context
 from ..memory import USER_SCOPE, NoteStore
 from ..targets import CliMcp, HookSpec, Merge
 from ..util import ConfigError, Ctx
@@ -38,6 +38,7 @@ def mcp_add(name: str, s: dict) -> list:
 
 class Codex(Adapter):
     name = "codex"
+    memory_update_event = "UserPromptSubmit"
 
     def capabilities(self) -> set:
         return {"instructions", "skills", "mcp", "enforcement", "memory", "project"}
@@ -47,8 +48,8 @@ class Codex(Adapter):
                   for d in MEMORY_DIRS if (home / ".codex" / d).is_dir()]
         return sorted(stores, key=NoteStore.updated)[-1:]
 
-    def memory_reply(self, text: str) -> str:
-        return session_start_context(text)
+    def memory_reply(self, text: str, event: str = "") -> str:
+        return hook_context(text, event)
 
     def project_targets(self, ctx: Ctx) -> list:
         return [self._project_agents_md(ctx)]  # Codex reads AGENTS.md natively
@@ -67,10 +68,7 @@ class Codex(Adapter):
         hooks = [HookSpec("SessionStart", f'"{nudge}" || true', "session-nudge.sh"),
                  HookSpec("PreToolUse", f'"{guard}"', "guard-commit.sh", matcher=SHELL_TOOL)] \
             if ctx.enforcement else []
-        if ctx.memory:
-            hooks.append(HookSpec("SessionStart", f"{self._memory_hook_command(ctx)} || true",
-                                  MEMORY_HOOK,
-                                  options={"additionalContextLimit": DIGEST_TOKEN_LIMIT}))
+        hooks += self._memory_hooks(ctx, {"additionalContextLimit": DIGEST_TOKEN_LIMIT})
         return [
             self._instructions(ctx, base / "AGENTS.md"),
             Merge(base / "hooks.json", owned=[], hooks=hooks, extra_hooks=extra_hooks,

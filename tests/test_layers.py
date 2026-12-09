@@ -172,7 +172,8 @@ def user_scope_layer_lifecycle():
         cs = json.loads((root / ".claude/settings.json").read_text())
         assert cs["enabledPlugins"] == {"base-plugin@market": True} and cs["effortLevel"] == "high", \
             "base config must survive the layer's removal"
-        assert [h["command"] for g in cs["hooks"]["UserPromptSubmit"] for h in g["hooks"]] \
+        assert [h["command"] for g in cs["hooks"]["UserPromptSubmit"] for h in g["hooks"]
+                if "memory-recall.sh" not in h["command"]] \
             == ["status-reporter"], "foreign hook lost, or layer hook kept"
         assert "context7" in json.loads((root / ".claude/mcp-servers.json").read_text())
         assert run(["verify", *common])[0] == 0

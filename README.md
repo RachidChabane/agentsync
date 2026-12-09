@@ -121,12 +121,12 @@ exactly what moves, and anything not listed below is yours to hand-edit freely.
 
 | Harness | Owned (set from `config/`, hand-edits overwritten) | Preserved |
 |---|---|---|
-| Claude | `CLAUDE.md`; `skillOverrides`; the SessionStart + PreToolUse[Bash] determinism hooks; the SessionStart memory hook; `mcp-servers.json` + user-scope MCP | every other settings key/hook; its memory directory |
+| Claude | `CLAUDE.md`; `skillOverrides`; the SessionStart + PreToolUse[Bash] determinism hooks; the SessionStart + UserPromptSubmit memory hooks; `mcp-servers.json` + user-scope MCP | every other settings key/hook; its memory directory |
 | Copilot | `copilot-instructions.md`; `disabledSkills`; the userPromptSubmitted + preToolUse hooks; the sessionStart memory hook; `mcp-config.json` | everything else |
 | OpenCode | `opencode.json` keys `mcp`, `permission.skill`, `instructions`; the rendered `~/.config/agentsync/opencode-instructions.md`; the `determinism.js` and `agentsync-memory.js` plugin links | every other key |
 | VS Code | the instructions block, `chat.useCustomAgentHooks`, its `chat.hookFilesLocations` + a dedicated `vscode-hooks.json` | everything else; its memory files |
-| Codex | `~/.codex/AGENTS.md`; the SessionStart + PreToolUse[Bash] determinism hooks and the SessionStart memory hook in `hooks.json`; the MCP servers added through `codex mcp add`; one link per visible skill in `skills/` | `config.toml`; every other hook; its memories |
-| Gemini | `~/.gemini/AGENTS.md`; `settings.json` keys `context.fileName`, `mcpServers`, `skills.disabled`; the SessionStart + BeforeTool[run_shell_command] determinism hooks; the SessionStart memory hook | every other settings key/hook; `GEMINI.md` and its project memory |
+| Codex | `~/.codex/AGENTS.md`; the SessionStart + PreToolUse[Bash] determinism hooks and the SessionStart + UserPromptSubmit memory hooks in `hooks.json`; the MCP servers added through `codex mcp add`; one link per visible skill in `skills/` | `config.toml`; every other hook; its memories |
+| Gemini | `~/.gemini/AGENTS.md`; `settings.json` keys `context.fileName`, `mcpServers`, `skills.disabled`; the SessionStart + BeforeTool[run_shell_command] determinism hooks; the SessionStart + BeforeAgent memory hooks | every other settings key/hook; `GEMINI.md` and its project memory |
 | Cursor | `mcpServers` in `~/.cursor/mcp.json` (global rules are settings-UI-only — no file to manage) | every other key |
 | Windsurf | `global_rules.md`; `mcpServers` in `mcp_config.json` | every other key |
 | Zed | `~/.config/zed/AGENTS.md` (its MCP lives in JSONC `settings.json` — untouched) | everything else |
@@ -268,7 +268,10 @@ next `agentsync apply`, and `verify` reports a stale copy as drift.
 Each harness keeps what it learns about a project in its own place and reads only its
 own, so switching tools on a project starts from nothing. agentsync leaves every store
 where it is and never writes to one. When a session starts, it tells the harness what
-the *other* harnesses remember about the current project:
+the *other* harnesses remember about the current project. Harnesses also run side by
+side: an open session is told, at its next prompt, what the others have noted since it
+was last told, and nothing when there is nothing new (Gemini CLI keeps such an update
+for the turn it arrives in). The digest at the start:
 
 ```text
 ## claude: project notes, updated 2026-12-09
@@ -284,18 +287,18 @@ whole digest is capped at 8,000 characters, split evenly between stores; a list 
 does not fit ends with how many entries remain and where to read them. A project
 nobody has notes on adds nothing to the session.
 
-| Harness | Its notes, read for the others | How it is told about the others' |
-|---|---|---|
-| Claude Code | `~/.claude/projects/<repo>/memory/` (`MEMORY.md` index + one file per note) | SessionStart hook |
-| VS Code Copilot | memory-tool files in the extension's storage: user notes, and the notes of the workspace opened on the project | SessionStart hook in its hooks file (Local harness); its Copilot harness reads Copilot CLI's hooks |
-| Copilot CLI | none — Copilot Memory is stored by GitHub, not on disk | sessionStart hook |
-| OpenCode | none — it keeps no notes | plugin (system prompt; OpenCode 2, and 1.18.29 or later) |
-| Codex CLI | `~/.codex/memories_v2/` or `~/.codex/memories/` (`memory_summary.md`; the one updated last), when its `memories` feature is on; one store for every project | SessionStart hook |
-| Gemini CLI | `~/.gemini/GEMINI.md`, and the project's private memory directory `~/.gemini/tmp/<project>/memory/` (`MEMORY.md` index) | SessionStart hook |
-| Cline | the project's `memory-bank/` directory | a paragraph in its rules file |
-| Windsurf | none — the format of its generated memories is undocumented | a paragraph in `global_rules.md` |
-| Zed | none — it keeps no notes | a paragraph in its `AGENTS.md` |
-| Cursor | none | nothing — it has no user-scope file to carry the paragraph |
+| Harness | Its notes, read for the others | How it is told about the others' | Told again while open |
+|---|---|---|---|
+| Claude Code | `~/.claude/projects/<repo>/memory/` (`MEMORY.md` index + one file per note) | SessionStart hook | UserPromptSubmit hook |
+| VS Code Copilot | memory-tool files in the extension's storage: user notes, and the notes of the workspace opened on the project | SessionStart hook in its hooks file (Local harness); its Copilot harness reads Copilot CLI's hooks | no |
+| Copilot CLI | none — Copilot Memory is stored by GitHub, not on disk | sessionStart hook | no — it drops what a per-prompt hook prints |
+| OpenCode | none — it keeps no notes | plugin (system prompt; OpenCode 2, and 1.18.29 or later) | the digest is rebuilt every five minutes |
+| Codex CLI | `~/.codex/memories_v2/` or `~/.codex/memories/` (`memory_summary.md`; the one updated last), when its `memories` feature is on; one store for every project | SessionStart hook | UserPromptSubmit hook |
+| Gemini CLI | `~/.gemini/GEMINI.md`, and the project's private memory directory `~/.gemini/tmp/<project>/memory/` (`MEMORY.md` index) | SessionStart hook | BeforeAgent hook |
+| Cline | the project's `memory-bank/` directory | a paragraph in its rules file | no |
+| Windsurf | none — the format of its generated memories is undocumented | a paragraph in `global_rules.md` | no |
+| Zed | none — it keeps no notes | a paragraph in its `AGENTS.md` | no |
+| Cursor | none | nothing — it has no user-scope file to carry the paragraph | no |
 
 A harness without session hooks gets a paragraph in its instructions telling the agent
 to run `agentsync memory --for <name>` when it starts work in a project; that one
