@@ -19,12 +19,14 @@ urls = { Homepage = "https://github.com/RachidChabane/agentsync" }
 agentsync = "core.agentsync:main"
 
 [tool.setuptools]
-packages = ["core", "core.adapters"]
+packages = ["core", "core.adapters", "core.memory"]
 
 [tool.setuptools.dynamic]
 version = { attr = "core.__version__" }
 
-# The enforcement hooks/plugin ship inside the package so ctx.enforce_dir resolves
-# when installed (pip restores the scripts' exec bits from the wheel).
+# The enforcement and memory hooks/plugins ship inside the package so ctx.enforce_dir
+# and ctx.memory_dir resolve when installed (pip restores the scripts' exec bits from
+# the wheel).
 [tool.setuptools.package-data]
 core = ["enforcement/*"]
+"core.memory" = ["*.sh", "*.js"]

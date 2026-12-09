@@ -27,7 +27,9 @@ the same command on every PR.
 - **Add a harness** → use the `add-harness` skill, or by hand: add
   `core/adapters/<name>.py` (subclass `Adapter`, implement `capabilities()` +
   `targets()`), register it in `core/adapters/__init__.py`, add detection in `init.sh`,
-  and an assertion in `tests/test_apply.py`. `core/adapters/claude.py` (full) and
+  and an assertion in `tests/test_apply.py`. If the harness keeps notes on disk,
+  return them from `memory_stores()`; if it can inject context at session start, wire
+  `core/memory/memory-recall.sh` and implement `memory_reply()`. `core/adapters/claude.py` (full) and
   `vscode.py` (instructions-only + its own hooks file) are the two ends to copy from —
   and if the tool is just "one instructions file + one MCP JSON", subclass `FileHarness`
   instead (`windsurf.py` is the model: paths + an MCP entry renderer).
@@ -60,6 +62,14 @@ These are wanted but deliberately not built until there's real demand — pick o
   (`~/.aider.conf.yml`), which a stdlib-only engine can't merge safely.
 - **OpenCode has no rtk integration** — `rtk hook` has no OpenCode processor, so the
   token-killer proxy can't auto-run there. Not fixable from agentsync.
+- **Some memory cannot be read.** Copilot Memory is stored by GitHub and Windsurf's
+  generated memories have no documented format, so those harnesses are told what the
+  others remember but contribute nothing. A harness without session hooks (Windsurf,
+  Zed, Cline) is only pointed at `agentsync memory` by its instructions, and Cursor has
+  no user-scope file to carry even that. Claude Code's notes are read from their
+  default place: a store moved with `autoMemoryDirectory`, `CLAUDE_CONFIG_DIR` or
+  `CLAUDE_CODE_PROJECT_DIR_NAME` is not found. VS Code's workspace notes are matched
+  for a single-folder workspace, not a multi-root one.
 - **The determinism gate is advisory for agents.** It blocks an agent's `git commit` when
   `verify` fails, but a human's manual commit is not gated (by design — see
   `ARCHITECTURE.md`).

@@ -11,6 +11,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
 from core import agentsync  # noqa: E402
+from core.memory import pointer  # noqa: E402
 
 MCP = {"servers": {
     "context7": {"transport": "http", "url": "https://mcp.context7.com/mcp"},
@@ -50,20 +51,26 @@ def user_scope_new_harnesses():
         ws = json.loads((root / ".codeium/windsurf/mcp_config.json").read_text())
         assert ws["mcpServers"]["context7"] == {"serverUrl": "https://mcp.context7.com/mcp"}, \
             "windsurf remote entries use serverUrl"
-        assert (root / ".codeium/windsurf/memories/global_rules.md").read_text() == "# Team rules\nbe deterministic\n"
+        assert (root / ".codeium/windsurf/memories/global_rules.md").read_text() == user_instructions("windsurf")
 
-        assert (root / ".config/zed/AGENTS.md").read_text() == "# Team rules\nbe deterministic\n"
+        assert (root / ".config/zed/AGENTS.md").read_text() == user_instructions("zed")
         assert not (root / ".config/zed/settings.json").exists(), "zed manages no MCP (JSONC)"
 
         cl = json.loads((root / ".cline/mcp.json").read_text())
         assert cl["mcpServers"]["context7"]["type"] == "streamableHttp"
         assert cl["mcpServers"]["db"] == {"command": "npx", "args": ["-y", "db-mcp"]}
-        assert (root / "Documents/Cline/Rules/agentsync.md").read_text() == "# Team rules\nbe deterministic\n"
+        assert (root / "Documents/Cline/Rules/agentsync.md").read_text() == user_instructions("cline")
 
         assert agentsync.main(["verify", *common]) == 0, "verify dirty after apply"
         assert agentsync.main(["uninstall", *common]) == 0
         cur = json.loads((root / ".cursor/mcp.json").read_text())
         assert "mcpServers" not in cur and cur["unrelated"] is True, "uninstall not surgical"
+
+
+def user_instructions(harness: str) -> str:
+    """What a hookless harness's user-scope file holds: the instructions, then the
+    paragraph pointing at the other harnesses' notes."""
+    return "# Team rules\nbe deterministic\n\n" + pointer(harness)
 
 
 def project_scope():

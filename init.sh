@@ -43,7 +43,7 @@ PY
 fi
 
 echo "== Make scripts executable =="
-chmod +x core/enforcement/*.sh init.sh bin/agentsync 2>/dev/null || true
+chmod +x core/enforcement/*.sh core/memory/*.sh init.sh bin/agentsync 2>/dev/null || true
 
 echo "== Install CLIs on PATH =="
 mkdir -p "$HOME/.local/bin"

@@ -6,6 +6,16 @@ All notable changes to this project are documented here. Format follows
 ## [Unreleased]
 
 ### Added
+- **Cross-harness memory** (`core/memory/`): a starting session is told what the other
+  harnesses remember about the current project. Each adapter declares where its harness
+  keeps notes (Claude Code's per-repository memory directory, VS Code's memory-tool
+  files, Cline's `memory-bank/`); a session-start hook (Claude Code, Copilot CLI, VS
+  Code), a plugin (OpenCode) or a paragraph in the instructions (Windsurf, Zed, Cline)
+  hands over a digest of the others' notes: an index with the harness, the date and the
+  directory holding the full notes, capped at 8,000 characters. No store is written to
+  or moved. `agentsync memory [--for HARNESS] [--cwd DIR]` prints the digest;
+  `"memory": false` in `profile.json` turns the wiring off and the next `apply` removes
+  it. Project scope carries none of it.
 - **`@include` in instructions** (`core/instructions.py`): a line holding exactly
   `@include <path>` in `instructions.md` or an `instructions.<harness>.md` variant is
   replaced by that file's text in every harness, user and project scope. Paths are

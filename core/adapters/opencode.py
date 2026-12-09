@@ -3,7 +3,10 @@ permission.skill map, and the instructions ref — preserving everything else) p
 symlinked enforcement plugin.
 
 OpenCode reads instruction files by path, verbatim, so the ref points at one rendered
-file (shared text + variant, every `@include` expanded) that this adapter owns."""
+file (shared text + variant, every `@include` expanded) that this adapter owns.
+
+OpenCode keeps no notes of its own, so it declares no memory store; a second plugin
+adds what the other harnesses remember to its system prompt."""
 from __future__ import annotations
 
 import os
@@ -15,6 +18,7 @@ from ..util import Ctx, HIDDEN_TIERS
 
 USER_RENDERED_INSTRUCTIONS = Path(".config") / "agentsync" / "opencode-instructions.md"
 PROJECT_RENDERED_INSTRUCTIONS = Path(".opencode") / "agentsync-instructions.md"
+MEMORY_PLUGIN = Path("plugins") / "agentsync-memory.js"
 
 
 def mcp_entry(s: dict) -> dict:
@@ -32,7 +36,7 @@ class OpenCode(Adapter):
     name = "opencode"
 
     def capabilities(self) -> set:
-        return {"instructions", "skills", "mcp", "enforcement", "project"}
+        return {"instructions", "skills", "mcp", "enforcement", "memory", "project"}
 
     def _rendered_instructions(self, ctx: Ctx, path: Path, ref) -> tuple:
         """(the opencode.json `instructions` list, the rendered file it points at)."""
@@ -66,4 +70,6 @@ class OpenCode(Adapter):
             *([Link(base / "plugin" / "determinism.js",
                     ctx.enforce_dir / "opencode-plugin.js", "plugin")]
               if ctx.enforcement else []),
+            *([Link(base / MEMORY_PLUGIN, ctx.memory_dir / "opencode-plugin.js", "plugin")]
+              if ctx.memory else []),
         ]

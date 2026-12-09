@@ -29,7 +29,7 @@ class {Cls}(Adapter):
     name = "{name}"
 
     def capabilities(self) -> set:
-        # TODO: subset of {{"instructions", "skills", "mcp", "enforcement"}}
+        # TODO: subset of {{"instructions", "skills", "mcp", "enforcement", "memory"}}
         return set()
 
     def targets(self, ctx: Ctx) -> list:
@@ -73,9 +73,11 @@ def main():
     print("Now (the judgment part):")
     print("  1. Read the harness's docs: instructions-file location, MCP config format +")
     print("     path, skill/permission control, and its HOOK contract (how to run a command")
-    print("     before a tool call, the stdin schema, how to block a commit).")
+    print("     before a tool call, the stdin schema, how to block a commit), and where it")
+    print("     keeps its own notes about a project, if it keeps any.")
     print("  2. Fill capabilities() + targets() accordingly. Reuse the shared")
-    print("     guard-commit.sh / session-nudge.sh for enforcement per that contract.")
+    print("     guard-commit.sh / session-nudge.sh for enforcement per that contract, and")
+    print("     memory_stores() / memory_reply() for memory (see the skill, step 4).")
     print("  3. Add a detection line in init.sh and an assertion in tests/test_apply.py.")
     print("  4. Run `make verify`.")
 

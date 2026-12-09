@@ -5,6 +5,7 @@
   python3 -m core.agentsync verify    [...]   # read-only drift check, exit 1 on drift
   python3 -m core.agentsync diff      [...]   # preview the exact change (no writes)
   python3 -m core.agentsync uninstall [...]   # remove only what agentsync added
+  python3 -m core.agentsync memory    [--for HARNESS] [--cwd DIR]   # other harnesses' notes
 
 Mechanism only: loads the config, then asks each enabled adapter for its targets and
 interprets them for the verb. Adapters hold all per-harness knowledge. Idempotent.
@@ -174,10 +175,15 @@ def main(argv=None) -> int:
     if argv[:1] == ["pack"]:  # sibling concern: plugin packaging (needs no config dir)
         from core import plugpack
         return plugpack.main(argv[1:])
+    if argv[:1] == ["memory"]:  # sibling concern: cross-harness memory (reads no config)
+        from core import memory
+        return memory.main(argv[1:])
     ap = argparse.ArgumentParser(
         prog="agentsync",
         epilog="other commands: pack SRC [--out DIR] [--check] — package a plugin "
-               "bundle into Claude Code + Copilot plugin trees (agentsync pack --help)")
+               "bundle into Claude Code + Copilot plugin trees (agentsync pack --help); "
+               "memory [--for HARNESS] [--cwd DIR] — print what the other harnesses "
+               "remember about a project (agentsync memory --help)")
     ap.add_argument("--version", action="version", version=f"agentsync {__version__}")
     ap.add_argument("command", choices=["apply", "verify", "diff", "uninstall", "doctor", "docs"])
     ap.add_argument("--root", help="target root to write into (default: $HOME)")

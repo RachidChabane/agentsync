@@ -10,7 +10,9 @@ determinism-over-AI protocol that makes itself stick in every repo.**
 You configure your AI coding setup *once* — instructions, MCP servers, skill
 availability, enforcement — and `agentsync` renders it into each tool's native files
 (Claude Code, GitHub Copilot CLI, OpenCode, VS Code Copilot, Cursor, Windsurf, Zed,
-Cline). It's LLM-agnostic, harness-agnostic, and token-efficient by design.
+Cline). It's LLM-agnostic, harness-agnostic, and token-efficient by design. What one
+tool learns about a project is not locked into it either: a starting session is told
+what the other tools remember ([cross-harness memory](#cross-harness-memory)).
 
 ```bash
 # one-liner
@@ -37,6 +39,7 @@ core/                 the engine — mechanism only, never holds personal data
   targets.py            declarative convergence primitives (Link, File, Json, Merge, ClaudeMcp)
   adapters/             one module per harness — the ONLY place per-harness knowledge lives
   enforcement/          determinism-protocol hooks (commit gate, session nudge, OpenCode plugin)
+  memory/               cross-harness memory: digest of the other harnesses' notes + its hook and plugin
   plugpack.py           sibling concern: `agentsync pack` — plugin bundle → marketplace trees
   spec_watch.py         weekly drift check of the upstream docs the adapters' facts came from
   gen_docs.py           generates the inventory docs;  skills.py: skill sourcing + tiers
@@ -72,6 +75,7 @@ repo's `config/`):
 | `agentsync uninstall` | remove only what agentsync added; restore `.bak` originals |
 | `agentsync doctor` | health check: harnesses, runners, PATH, MCP auth, drift, broken links |
 | `agentsync docs` | regenerate the inventory docs (also runs automatically on every `apply`) |
+| `agentsync memory` | print what the other harnesses remember about the current project (`--for NAME` leaves that harness's own notes out) |
 | `agentsync pack SRC` | package one plugin bundle into Claude Code + Copilot marketplace trees (`--check` gates CI) |
 
 `--root DIR` targets a sandbox instead of `$HOME`; `--harness NAME` limits scope.
@@ -117,14 +121,14 @@ exactly what moves, and anything not listed below is yours to hand-edit freely.
 
 | Harness | Owned (set from `config/`, hand-edits overwritten) | Preserved |
 |---|---|---|
-| Claude | `CLAUDE.md`; `skillOverrides`; the SessionStart + PreToolUse[Bash] determinism hooks; `mcp-servers.json` + user-scope MCP | every other settings key/hook |
-| Copilot | `copilot-instructions.md`; `disabledSkills`; the userPromptSubmitted + preToolUse hooks; `mcp-config.json` | everything else |
-| OpenCode | `opencode.json` keys `mcp`, `permission.skill`, `instructions`; the rendered `~/.config/agentsync/opencode-instructions.md` | every other key |
-| VS Code | the instructions block, `chat.useCustomAgentHooks`, its `chat.hookFilesLocations` + a dedicated `vscode-hooks.json` | everything else |
+| Claude | `CLAUDE.md`; `skillOverrides`; the SessionStart + PreToolUse[Bash] determinism hooks; the SessionStart memory hook; `mcp-servers.json` + user-scope MCP | every other settings key/hook; its memory directory |
+| Copilot | `copilot-instructions.md`; `disabledSkills`; the userPromptSubmitted + preToolUse hooks; the sessionStart memory hook; `mcp-config.json` | everything else |
+| OpenCode | `opencode.json` keys `mcp`, `permission.skill`, `instructions`; the rendered `~/.config/agentsync/opencode-instructions.md`; the `determinism.js` and `agentsync-memory.js` plugin links | every other key |
+| VS Code | the instructions block, `chat.useCustomAgentHooks`, its `chat.hookFilesLocations` + a dedicated `vscode-hooks.json` | everything else; its memory files |
 | Cursor | `mcpServers` in `~/.cursor/mcp.json` (global rules are settings-UI-only — no file to manage) | every other key |
 | Windsurf | `global_rules.md`; `mcpServers` in `mcp_config.json` | every other key |
 | Zed | `~/.config/zed/AGENTS.md` (its MCP lives in JSONC `settings.json` — untouched) | everything else |
-| Cline | `Rules/agentsync.md`; `mcpServers` in `~/.cline/mcp.json` | every other key |
+| Cline | `Rules/agentsync.md`; `mcpServers` in `~/.cline/mcp.json` | every other key; a project's `memory-bank/` |
 
 Owned hooks are keyed by script name, so a stale entry left after the repo moves is
 replaced (not duplicated) and shows up in `verify`. Want to change an owned value? Edit
@@ -201,6 +205,7 @@ concerns:
 | MCP servers | artifact + CLI import | `mcp-config.json` | `opencode.json` `mcp` | — (no surface) |
 | Skill tiers | `skillOverrides` (4-way) | `disabledSkills` | `permission.skill` | — |
 | Enforcement | hooks | hooks | JS plugin | own hooks file |
+| Memory recall | SessionStart hook | sessionStart hook | JS plugin | own hooks file |
 
 Dashes are honest **graceful degradation**: VS Code exposes no MCP/skill surface, so the
 adapter declares it doesn't manage those (`capabilities()`) instead of faking it. The
@@ -246,6 +251,48 @@ next `agentsync apply`, and `verify` reports a stale copy as drift.
   (which refuses `services.json`) never run or record one.
 - **Per-harness variants** — `config/instructions.<harness>.md` is appended to the
   shared instructions for that harness only (it may use `@include` too, for files).
+
+### Cross-harness memory
+
+Each harness keeps what it learns about a project in its own place and reads only its
+own, so switching tools on a project starts from nothing. agentsync leaves every store
+where it is and never writes to one. When a session starts, it tells the harness what
+the *other* harnesses remember about the current project:
+
+```text
+## claude: project notes, updated 2026-12-09
+Directory: /Users/me/.claude/projects/-Users-me-dev-shop/memory
+- [Staging database](project_staging_db.md) — listens on port 6543
+- [Release day](feedback_release_day.md) — Thursdays only
+```
+
+It is an index, not a copy: one line per note, the directory that holds the full
+notes (the agent opens the one it needs), who wrote it and when it last changed. The
+whole digest is capped at 8,000 characters, split evenly between stores; a list that
+does not fit ends with how many entries remain and where to read them. A project
+nobody has notes on adds nothing to the session.
+
+| Harness | Its notes, read for the others | How it is told about the others' |
+|---|---|---|
+| Claude Code | `~/.claude/projects/<repo>/memory/` (`MEMORY.md` index + one file per note) | SessionStart hook |
+| VS Code Copilot | memory-tool files in the extension's storage: user notes, and the notes of the workspace opened on the project | SessionStart hook in its hooks file (Local harness); its Copilot harness reads Copilot CLI's hooks |
+| Copilot CLI | none — Copilot Memory is stored by GitHub, not on disk | sessionStart hook |
+| OpenCode | none — it keeps no notes | plugin (system prompt; OpenCode 2, and 1.18.29 or later) |
+| Cline | the project's `memory-bank/` directory | a paragraph in its rules file |
+| Windsurf | none — the format of its generated memories is undocumented | a paragraph in `global_rules.md` |
+| Zed | none — it keeps no notes | a paragraph in its `AGENTS.md` |
+| Cursor | none | nothing — it has no user-scope file to carry the paragraph |
+
+A harness without session hooks gets a paragraph in its instructions telling the agent
+to run `agentsync memory --for <name>` when it starts work in a project; that one
+depends on the agent doing it. `agentsync memory` prints the same digest for you.
+
+Notes are background, and the digest says so: the request and the project's
+instruction files come first, and when two harnesses disagree the list updated last
+is the likelier to be current. Nothing is merged or deduplicated. Opt out with
+`"memory": false` in `profile.json`; the next `apply` removes the hooks, the plugin
+and the paragraph. Project scope (`--project`) never carries any of it: memory is
+local to a machine.
 
 ### 2. The determinism protocol (the reference feature)
 

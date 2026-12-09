@@ -29,6 +29,9 @@ Find and confirm, from the harness's own documentation:
   What JSON does the hook get on stdin (the command field name)? How does it signal
   "block"? If it has no hook surface but has a plugin system, mirror OpenCode's plugin.
   If it can't enforce at all, leave `enforcement` out of `capabilities()`.
+- **Memory** — does it keep notes about a project between sessions? Where on disk, in
+  what format, keyed to the project how? (A cloud store or an undocumented format means
+  no store.) Can a hook add context when a session starts, and what must it print?
 
 ## 4. Fill the adapter
 Implement `capabilities()` (honestly — only what the harness actually supports) and
@@ -36,6 +39,10 @@ Implement `capabilities()` (honestly — only what the harness actually supports
 the shared `core/enforcement/guard-commit.sh` and `session-nudge.sh` — point the
 harness's hook at them per its contract; don't re-implement the gate. Keep
 `extra_owned`/`extra_hooks` from `self._passthrough(ctx)` so settings passthrough works.
+For memory, return the harness's note directories from `memory_stores()` as
+`core.memory.NoteStore` values, point its session-start hook at
+`self._memory_hook_command(ctx)` when `ctx.memory` is on, and make `memory_reply()`
+return what that hook must print (`claude.py` and `copilot.py` show the two shapes).
 
 ## 5. Detection + test + verify
 - Add a detection line for it in `init.sh`.

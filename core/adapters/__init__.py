@@ -1,23 +1,51 @@
 """Harness adapters — the only place per-harness knowledge lives.
 
 Each adapter declares, via `targets()`, *what it manages* in one harness's native files
-(instructions, skills, MCP, enforcement). The reconciler interprets those targets for
-every verb. Adding a 5th harness = a new module + one line in ADAPTERS; no existing
-adapter or the reconciler changes (Open/Closed). `capabilities()` lets the reconciler
-degrade gracefully when a harness lacks a surface (e.g. VS Code has no MCP/skills).
+(instructions, skills, MCP, enforcement, memory recall). The reconciler interprets those
+targets for every verb. `memory_stores()` says where the harness keeps its own notes, so
+the other harnesses can be told about them (core/memory). Adding a 5th harness = a new
+module + one line in ADAPTERS; no existing adapter or the reconciler changes
+(Open/Closed). `capabilities()` lets the reconciler degrade gracefully when a harness
+lacks a surface (e.g. VS Code has no MCP/skills).
 """
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
 from ..instructions import expand
 from ..util import Ctx
+
+MEMORY_HOOK = "memory-recall.sh"
+
+
+def session_start_context(text: str) -> str:
+    """The SessionStart hook reply Claude Code and VS Code read context from."""
+    return json.dumps({"hookSpecificOutput": {"hookEventName": "SessionStart",
+                                              "additionalContext": text}})
 
 
 class Adapter:
     name = ""
 
     def capabilities(self) -> set:
-        """Subset of {"instructions", "skills", "mcp", "enforcement", "project"}."""
+        """Subset of {"instructions", "skills", "mcp", "enforcement", "memory", "project"}.
+        "memory": a starting session is handed the other harnesses' notes."""
         return set()
+
+    def memory_stores(self, home: Path, roots: list) -> list:
+        """Where this harness keeps its own notes for the project whose candidate root
+        directories are `roots` (core.memory.NoteStore items). Empty: the harness keeps
+        none, or keeps them where a file read cannot reach."""
+        return []
+
+    def memory_reply(self, text: str) -> str:
+        """`text` as this harness's session-start hook must print it to put it in the
+        session's context."""
+        return text
+
+    def _memory_hook_command(self, ctx: Ctx) -> str:
+        return f'"{ctx.memory_dir / MEMORY_HOOK}" {self.name}'
 
     def targets(self, ctx: Ctx) -> list:
         raise NotImplementedError
@@ -75,15 +103,24 @@ class FileHarness(Adapter):
         raise NotImplementedError
 
     def capabilities(self) -> set:
-        return ({"instructions"} if self.instructions_path else set()) \
+        return ({"instructions", "memory"} if self.instructions_path else set()) \
             | ({"mcp"} if self.mcp_path else set()) | {"project"}
 
     def targets(self, ctx: Ctx) -> list:
-        out: list = [self._instructions(ctx, ctx.root / self.instructions_path)] \
-            if self.instructions_path else []
+        out: list = [self._user_instructions(ctx)] if self.instructions_path else []
         if self.mcp_path:
             out.append(self._mcp_merge(ctx, ctx.root / self.mcp_path))
         return out
+
+    def _user_instructions(self, ctx: Ctx):
+        """The rendered instructions file. These harnesses run no session hook, so the
+        file also carries the paragraph that points the agent at `agentsync memory`."""
+        from ..memory import pointer
+        from ..targets import File
+        text = self._instructions_text(ctx)
+        if ctx.memory:
+            text = text.rstrip() + "\n\n" + pointer(self.name)
+        return File(ctx.root / self.instructions_path, text, "instructions")
 
     def _mcp_merge(self, ctx: Ctx, path):
         """Own only the servers key in the harness's (user-shared) MCP file."""

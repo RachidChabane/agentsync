@@ -8,6 +8,7 @@ import copy
 import json
 import os
 import platform
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -81,6 +82,16 @@ class Ctx:
         """Determinism-protocol enforcement (gate + nudge/plugin) is opt-out via
         profile.json {"enforcement": false} — config sync alone stays available."""
         return bool(self.profile.get("enforcement", True))
+
+    @property
+    def memory_dir(self) -> Path:
+        return self.repo / "core" / "memory"
+
+    @property
+    def memory(self) -> bool:
+        """Cross-harness memory recall (session-start hook, plugin or instructions
+        pointer) is opt-out via profile.json {"memory": false}."""
+        return bool(self.profile.get("memory", True))
 
 
 @dataclass
@@ -205,3 +216,40 @@ def backup_once(path: Path, ledger: OriginalsLedger):
 
 def dump(obj) -> str:
     return json.dumps(obj, indent=2) + "\n"
+
+
+def oneline(s: str, limit: int = 200) -> str:
+    s = " ".join((s or "").split())
+    return s if len(s) <= limit else s[: limit - 1].rstrip() + "…"
+
+
+def fm_description(md_path: Path) -> str:
+    """Pull `description:` out of a markdown file's YAML frontmatter (handles plain,
+    quoted, and folded `>`/`|` block scalars), collapsed to one line."""
+    try:
+        text = md_path.read_text()
+    except Exception:
+        return ""
+    if not text.startswith("---"):
+        return ""
+    end = text.find("\n---", 3)
+    fm = text[3:end] if end > 0 else text
+    lines = fm.splitlines()
+    for i, line in enumerate(lines):
+        m = re.match(r"\s*description\s*:\s*(.*)", line)
+        if not m:
+            continue
+        val = m.group(1).strip()
+        if val in ("", ">", "|", ">-", "|-", ">+", "|+"):  # block scalar -> gather indented
+            base = len(line) - len(line.lstrip())
+            buf = []
+            for nl in lines[i + 1:]:
+                if nl.strip() == "":
+                    continue
+                if len(nl) - len(nl.lstrip()) > base:
+                    buf.append(nl.strip())
+                else:
+                    break
+            return oneline(" ".join(buf))
+        return oneline(val.strip("\"'"))
+    return ""

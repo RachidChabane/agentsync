@@ -96,6 +96,41 @@ the pre-agentsync state of a path is captured once, on first contact, and record
 whether or not there was anything to keep; `uninstall` restores the `.bak` and forgets
 the path.
 
+## Memory is read where it lies, never moved
+
+Every harness that remembers does it in its own store, and none reads another's. Three
+ways to end that lock-in were weighed. Redirecting each harness to one shared store
+changes how every tool writes, breaks whenever a tool reshapes its files, and is
+impossible for a store that lives in a vendor's cloud. Converting notes from one store
+into the others makes agentsync a second author of files it does not own, with loops and
+duplicates to arbitrate between N tools. A memory server (MCP) only helps when the
+model decides to call it, and costs a running process and a tool description in every
+session. What `core/memory` does instead is read-only and stateless: at session start,
+tell the starting harness what the others hold for this project.
+
+- **Where notes live is harness knowledge**, so it sits in the adapters:
+  `memory_stores(home, roots)` returns the directories of markdown notes a harness keeps
+  for a project. A harness whose memory is not a readable file (Copilot's cloud memory,
+  Windsurf's undocumented format) returns nothing, like any other missing surface.
+- **How a harness is told is harness knowledge too**: the adapter wires a session-start
+  hook (or a plugin) and `memory_reply()` wraps the text in that harness's hook
+  dialect. One script, `memory-recall.sh <harness>`, serves every hook harness.
+- **What is said is neutral**: one digest, built by `core/memory` from `NoteStore`
+  values, the reader's own store left out. It is an index with provenance — entry
+  lines, the directory holding the full notes, the harness and the date — under a fixed
+  character budget below the smallest documented cap on injected hook context. The
+  agent reads a full note on demand, which is how the harnesses treat their own memory.
+- **Contradictions are labelled, not resolved.** Deciding which of two notes is true
+  takes judgment; the digest gives the reader what it needs for that (who, when, and
+  that notes rank below the request and the instruction files) and merges nothing.
+- **It resolves at session time, not at `apply`.** Memory changes between two applies
+  and differs per project, so nothing is rendered ahead: `apply` installs only the
+  hook, and the hook reads the stores when the session starts. A harness without hooks
+  gets the same command named in its instructions, the one probabilistic path.
+
+The hook reads no config and fails open: an unreadable store or an unknown event prints
+nothing and the session starts as it would without agentsync.
+
 ## The determinism protocol as the reference plugin
 
 The protocol isn't bolted on — it's the flagship demonstration of the extension model:
@@ -206,4 +241,11 @@ judgment, not cargo-culting every pattern. Not built until the trigger fires:
   `additionalContext` JSON envelope; ignores `matcher`, so the guard self-filters.
 - **OpenCode**: no shell-hook surface → a JS plugin (`tool.execute.before` throws to
   block); no clean session-start injection → push to the system prompt via an
-  `experimental.*` hook that degrades safely if it changes.
+  `experimental.*` hook that degrades safely if it changes. The memory plugin is one
+  default export carrying both plugin APIs: `setup` (OpenCode 2, a session `context`
+  hook) and `server` (OpenCode 1).
+- **Memory stores**: Claude Code keys a repository's memory directory by its path with
+  every non-alphanumeric character turned into `-`, shared by the repository's
+  worktrees, so the main working tree is tried first. VS Code keeps workspace notes
+  under an opaque `workspaceStorage/<id>/`; the `workspace.json` beside them names the
+  folder. Copilot CLI's `sessionStart` output takes a top-level `additionalContext`.

@@ -115,13 +115,12 @@ def enforcement_off():
         common = ["--root", str(root), "--config", str(cfg), "--no-mcp-import"]
         assert agentsync.main(["apply", *common]) == 0
 
-        for f in (root / ".claude/settings.json", root / ".copilot/settings.json"):
+        for f in (root / ".claude/settings.json", root / ".copilot/settings.json",
+                  root / ".config/agentsync/vscode-hooks.json"):
             s = json.loads(f.read_text())
             assert not any(m in json.dumps(s.get("hooks", {}))
                            for m in ("guard-commit", "session-nudge", "prompt-context")), \
                 f"enforcement hook leaked into {f}"
-        vh = json.loads((root / ".config/agentsync/vscode-hooks.json").read_text())
-        assert vh == {"hooks": {}}, f"vscode determinism hooks not gated: {vh}"
         assert not (root / ".config/opencode/plugin/determinism.js").exists(), \
             "opencode plugin installed despite enforcement=false"
         # sync itself still works
